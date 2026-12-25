@@ -1,0 +1,269 @@
+package com.smolawin.lsposed.hook
+
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.graphics.Point
+import android.graphics.Rect
+import android.os.Build
+import android.util.DisplayMetrics
+import android.view.Display
+import android.view.View
+import android.view.WindowMetrics
+import com.smolawin.lsposed.config.ConfigStore
+import com.smolawin.lsposed.config.DpiMode
+import com.smolawin.lsposed.config.WindowConfig
+import com.smolawin.lsposed.config.WindowSizeCalculator
+import de.robv.android.xposed.XC_MethodHook
+import de.robv.android.xposed.XposedBridge
+import de.robv.android.xposed.XposedHelpers
+import kotlin.math.roundToInt
+
+/**
+ * Handles both optional DisplayMetrics / WindowMetrics spoofing and DPI scaling policies
+ * ([DpiMode.AUTO_SCALE] / [DpiMode.CUSTOM_DPI]).
+ *
+ * All hooks are guarded by [DisplayHelper.isBypassingMetricsHook] and cache the original
+ * system densityDpi once so repeated calls never compound-shrink values.
+ */
+class DisplayMetricsHooks(
+    private val classLoader: ClassLoader,
+    private val configReader: ConfigStore.HookConfigReader
+) {
+    fun install() {
+        hookDisplayMetricsMethod("getMetrics")
+        hookDisplayMetricsMethod("getRealMetrics")
+        hookDisplayPointMethod("getSize")
+        hookDisplayPointMethod("getRealSize")
+        hookResourcesDisplayMetrics()
+        hookResourcesUpdateConfiguration()
+        hookWindowVisibleDisplayFrame()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            hookCurrentWindowMetrics()
+        }
+    }
+
+    private fun needsMetricsHook(config: WindowConfig): Boolean {
+        return config.enabled && (config.spoofDisplayMetrics || config.dpiMode != DpiMode.KEEP_ORIGINAL)
+    }
+
+    private fun applyToDisplayMetrics(
+        dm: DisplayMetrics,
+        config: WindowConfig,
+        useLiveDmAsPhysical: Boolean
+    ) {
+        val (physW, physH) = if (useLiveDmAsPhysical && dm.widthPixels > 0 && dm.heightPixels > 0) {
+            dm.widthPixels to dm.heightPixels
+        } else {
+            val cached = DisplayHelper.getLastKnownPhysicalSize()
+            if (cached != null) {
+                // Match cached physical dimensions to current dm orientation if rotated
+                val dmLand = dm.widthPixels > dm.heightPixels
+                val cachedLand = cached.first > cached.second
+                if (dm.widthPixels > 0 && dm.heightPixels > 0 && dm.widthPixels != dm.heightPixels && dmLand != cachedLand) {
+                    cached.second to cached.first
+                } else {
+                    cached
+                }
+            } else {
+                dm.widthPixels to dm.heightPixels
+            }
+        }
+        if (physW <= 0 || physH <= 0) return
+
+        val geo = WindowSizeCalculator.calculate(physW, physH, config) ?: return
+
+        if (config.spoofDisplayMetrics) {
+            dm.widthPixels = geo.targetWidth
+            dm.heightPixels = geo.targetHeight
+        }
+
+        val origDpi = DisplayHelper.getOriginalDensityDpi(dm.densityDpi)
+        val targetDpi = WindowSizeCalculator.computeTargetDpi(origDpi, geo, config)
+        if (targetDpi != null && targetDpi != dm.densityDpi) {
+            val prevDensity = dm.density.takeIf { it > 0f } ?: (origDpi / 160f)
+            val fontScale = (dm.scaledDensity / prevDensity).takeIf { it in 0.5f..3.0f } ?: 1f
+            val newDensity = targetDpi / 160f
+            dm.densityDpi = targetDpi
+            dm.density = newDensity
+            @Suppress("DEPRECATION")
+            dm.scaledDensity = newDensity * fontScale
+        }
+    }
+
+    private fun hookDisplayMetricsMethod(methodName: String) {
+        runCatching {
+            XposedHelpers.findAndHookMethod(
+                Display::class.java,
+                methodName,
+                DisplayMetrics::class.java,
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        if (DisplayHelper.isBypassingMetricsHook()) return
+                        val config = configReader.getConfig()
+                        if (!needsMetricsHook(config)) return
+
+                        val dm = param.args[0] as? DisplayMetrics ?: return
+                        applyToDisplayMetrics(dm, config, useLiveDmAsPhysical = true)
+                    }
+                }
+            )
+        }
+    }
+
+    private fun hookDisplayPointMethod(methodName: String) {
+        runCatching {
+            XposedHelpers.findAndHookMethod(
+                Display::class.java,
+                methodName,
+                Point::class.java,
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        if (DisplayHelper.isBypassingMetricsHook()) return
+                        val config = configReader.getConfig()
+                        if (!config.enabled || !config.spoofDisplayMetrics) return
+
+                        val pt = param.args[0] as? Point ?: return
+                        val geo = WindowSizeCalculator.calculate(pt.x, pt.y, config) ?: return
+                        pt.x = geo.targetWidth
+                        pt.y = geo.targetHeight
+                    }
+                }
+            )
+        }
+    }
+
+    private fun hookResourcesDisplayMetrics() {
+        runCatching {
+            XposedHelpers.findAndHookMethod(
+                Resources::class.java,
+                "getDisplayMetrics",
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        if (DisplayHelper.isBypassingMetricsHook()) return
+                        val config = configReader.getConfig()
+                        if (!needsMetricsHook(config)) return
+
+                        val dm = param.result as? DisplayMetrics ?: return
+                        applyToDisplayMetrics(dm, config, useLiveDmAsPhysical = false)
+                    }
+                }
+            )
+        }
+    }
+
+    private fun hookResourcesUpdateConfiguration() {
+        runCatching {
+            XposedBridge.hookAllMethods(
+                Resources::class.java,
+                "updateConfiguration",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        if (DisplayHelper.isBypassingMetricsHook()) return
+                        val config = configReader.getConfig()
+                        if (!needsMetricsHook(config)) return
+                        if (param.args.isEmpty()) return
+
+                        val resConfig = param.args[0] as? Configuration ?: return
+                        val dmArg = if (param.args.size >= 2) param.args[1] as? DisplayMetrics else null
+
+                        val physSize = DisplayHelper.getLastKnownPhysicalSize()
+                            ?: dmArg?.let { it.widthPixels to it.heightPixels }
+                            ?: return
+                        val geo = WindowSizeCalculator.calculate(physSize.first, physSize.second, config)
+                            ?: return
+
+                        val origDpi = DisplayHelper.getOriginalDensityDpi(
+                            resConfig.densityDpi.takeIf { it > 0 } ?: DisplayMetrics.DENSITY_DEFAULT
+                        )
+                        val targetDpi = WindowSizeCalculator.computeTargetDpi(origDpi, geo, config)
+                        val effectiveDpi = targetDpi ?: origDpi
+
+                        if (targetDpi != null) {
+                            resConfig.densityDpi = targetDpi
+                        }
+                        if (config.spoofDisplayMetrics || targetDpi != null) {
+                            val density = effectiveDpi / 160f
+                            if (density > 0f) {
+                                val wDp = (geo.targetWidth / density).roundToInt().coerceAtLeast(100)
+                                val hDp = (geo.targetHeight / density).roundToInt().coerceAtLeast(100)
+                                resConfig.screenWidthDp = wDp
+                                resConfig.screenHeightDp = hDp
+                                resConfig.smallestScreenWidthDp = minOf(wDp, hDp)
+                            }
+                        }
+                        if (dmArg != null) {
+                            applyToDisplayMetrics(dmArg, config, useLiveDmAsPhysical = false)
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    private fun hookWindowVisibleDisplayFrame() {
+        runCatching {
+            XposedHelpers.findAndHookMethod(
+                View::class.java,
+                "getWindowVisibleDisplayFrame",
+                Rect::class.java,
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        if (DisplayHelper.isBypassingMetricsHook()) return
+                        val config = configReader.getConfig()
+                        if (!config.enabled || !config.spoofDisplayMetrics) return
+
+                        val rect = param.args[0] as? Rect ?: return
+                        if (rect.width() <= 0 || rect.height() <= 0) return
+                        val geo = WindowSizeCalculator.calculate(rect.width(), rect.height(), config) ?: return
+                        rect.set(0, 0, geo.targetWidth, geo.targetHeight)
+                    }
+                }
+            )
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun hookCurrentWindowMetrics() {
+        runCatching {
+            val wmImplClass = XposedHelpers.findClassIfExists("android.view.WindowManagerImpl", classLoader)
+                ?: return
+            XposedHelpers.findAndHookMethod(
+                wmImplClass,
+                "getCurrentWindowMetrics",
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        if (DisplayHelper.isBypassingMetricsHook()) return
+                        val config = configReader.getConfig()
+                        if (!needsMetricsHook(config)) return
+
+                        val orig = param.result as? WindowMetrics ?: return
+                        val origBounds = orig.bounds
+                        val geo = WindowSizeCalculator.calculate(
+                            origBounds.width(),
+                            origBounds.height(),
+                            config
+                        ) ?: return
+
+                        val newRect = if (config.spoofDisplayMetrics) {
+                            Rect(0, 0, geo.targetWidth, geo.targetHeight)
+                        } else {
+                            origBounds
+                        }
+
+                        val origDpi = DisplayHelper.getOriginalDensityDpi()
+                        val targetDpi = WindowSizeCalculator.computeTargetDpi(origDpi, geo, config)
+
+                        val replacement = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            val newDensity = targetDpi?.let { it / 160f } ?: orig.density
+                            WindowMetrics(newRect, orig.windowInsets, newDensity)
+                        } else {
+                            WindowMetrics(newRect, orig.windowInsets)
+                        }
+                        param.result = replacement
+                    }
+                }
+            )
+        }
+    }
+}

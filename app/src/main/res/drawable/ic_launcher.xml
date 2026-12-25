@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer dark screen bezel -->
+    <path
+        android:fillColor="#111318"
+        android:pathData="M0,0h108v108h-108z" />
+    <!-- Subtle inner border representing black-border deadzone -->
+    <path
+        android:fillColor="#000000"
+        android:strokeColor="#2B313D"
+        android:strokeWidth="2"
+        android:pathData="M16,22 L92,22 Q96,22 96,26 L96,82 Q96,86 92,86 L16,86 Q12,86 12,82 L12,26 Q12,22 16,22 Z" />
+    <!-- Active target window centered inside black borders -->
+    <path
+        android:fillColor="#4C8DF6"
+        android:pathData="M31,34 L77,34 Q80,34 80,37 L80,71 Q80,74 77,74 L31,74 Q28,74 28,71 L28,37 Q28,34 31,34 Z" />
+    <!-- Inner highlight bar -->
+    <path
+        android:fillColor="#A8C8FF"
+        android:pathData="M36,41 L72,41 L72,46 L36,46 Z" />
+</vector>
