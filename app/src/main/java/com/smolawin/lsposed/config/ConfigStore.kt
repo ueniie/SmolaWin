@@ -230,14 +230,12 @@ object ConfigStore {
             }
             lastCheckElapsedMs = nowMs
 
-            var fileChanged = existing == null
+            var fileChanged = force || existing == null
             try {
-                if (xsp.file.canRead()) {
-                    if (xsp.hasFileChanged()) {
-                        xsp.reload()
-                        fileChanged = true
-                    }
-                } else {
+                if (force || !xsp.file.canRead()) {
+                    xsp.reload()
+                    fileChanged = true
+                } else if (xsp.hasFileChanged()) {
                     xsp.reload()
                     fileChanged = true
                 }

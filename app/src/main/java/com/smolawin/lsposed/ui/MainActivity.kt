@@ -312,6 +312,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun validateCurrentInputs(): Boolean {
+        if (binding.rbDpiCustom.isChecked) {
+            val dpi = binding.etCustomDpi.text?.toString()?.trim()?.toIntOrNull()
+            if (dpi == null || dpi !in WindowConfig.MIN_DPI..WindowConfig.MAX_DPI) {
+                return false
+            }
+        }
         return when (currentSizeMode()) {
             SizeSpecMode.EXACT_PX -> {
                 val w = binding.etWidth.text?.toString()?.trim()?.toIntOrNull()

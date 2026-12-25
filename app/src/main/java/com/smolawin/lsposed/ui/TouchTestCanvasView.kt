@@ -301,18 +301,19 @@ class TouchTestCanvasView @JvmOverloads constructor(
         }
 
         if (activeFingers.isEmpty()) {
-            canvas.drawText(
-                "用手掌/手指按住四周纯黑边，同时在蓝框内多指点击或划线",
-                activeRect.centerX(),
-                activeRect.centerY() - 16f,
-                hintTextPaint
-            )
-            canvas.drawText(
-                "窗口区域：${geo.targetWidth} × ${geo.targetHeight} px",
-                activeRect.centerX(),
-                activeRect.centerY() + 34f,
-                hintTextPaint
-            )
+            val line1 = "手掌按住黑边，蓝框内多指点击或划线"
+            val line2 = "窗口区域：${geo.targetWidth} × ${geo.targetHeight} px"
+            val maxTextWidth = (activeRect.width() * 0.9f).coerceAtLeast(100f)
+            hintTextPaint.textSize = 32f
+            val measured = hintTextPaint.measureText(line1)
+            if (measured > maxTextWidth) {
+                hintTextPaint.textSize = (32f * (maxTextWidth / measured)).coerceAtLeast(14f)
+            }
+            canvas.save()
+            canvas.clipRect(activeRect)
+            canvas.drawText(line1, activeRect.centerX(), activeRect.centerY() - hintTextPaint.textSize * 0.4f, hintTextPaint)
+            canvas.drawText(line2, activeRect.centerX(), activeRect.centerY() + hintTextPaint.textSize * 1.1f, hintTextPaint)
+            canvas.restore()
         }
 
         // Draw active finger trails and badges

@@ -171,8 +171,16 @@ class DisplayMetricsHooks(
                         val resConfig = param.args[0] as? Configuration ?: return
                         val dmArg = if (param.args.size >= 2) param.args[1] as? DisplayMetrics else null
 
-                        val hintW = dmArg?.widthPixels ?: 0
-                        val hintH = dmArg?.heightPixels ?: 0
+                        val hintW = dmArg?.widthPixels ?: when (resConfig.orientation) {
+                            Configuration.ORIENTATION_LANDSCAPE -> 2
+                            Configuration.ORIENTATION_PORTRAIT -> 1
+                            else -> 0
+                        }
+                        val hintH = dmArg?.heightPixels ?: when (resConfig.orientation) {
+                            Configuration.ORIENTATION_LANDSCAPE -> 1
+                            Configuration.ORIENTATION_PORTRAIT -> 2
+                            else -> 0
+                        }
                         val (physW, physH) = resolveOrientationMatchedPhysicalSize(hintW, hintH) ?: return
                         val geo = WindowSizeCalculator.calculate(physW, physH, config) ?: return
 
@@ -220,10 +228,13 @@ class DisplayMetricsHooks(
                         val rect = param.args[0] as? Rect ?: return
                         if (rect.width() <= 0 || rect.height() <= 0) return
 
-                        // Always compute from true physical screen size, NEVER from already-shrunk rect!
+                        // Always compute from true physical screen size, NEVER from already-shrunk rect,
+                        // and preserve any smaller height (e.g., when IME soft keyboard is open).
                         val (physW, physH) = DisplayHelper.getRealDisplaySize(view.context)
                         val geo = WindowSizeCalculator.calculate(physW, physH, config) ?: return
-                        rect.set(0, 0, geo.targetWidth, geo.targetHeight)
+                        val clampedW = rect.width().coerceAtMost(geo.targetWidth)
+                        val clampedH = rect.height().coerceAtMost(geo.targetHeight)
+                        rect.set(0, 0, clampedW, clampedH)
                     }
                 }
             )

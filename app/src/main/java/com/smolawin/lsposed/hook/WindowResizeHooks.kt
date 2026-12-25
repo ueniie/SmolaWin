@@ -64,10 +64,6 @@ class WindowResizeHooks(
 
                 applyLayoutParams(attrs, config, geometry)
                 applyDecorViewStyle(view, config, geometry)
-                HookLogger.d(config) {
-                    "setLayoutParams[${targetKind.name}] phys=${physW}x${physH} -> ${geometry.targetWidth}x${geometry.targetHeight} " +
-                        "offset=(${geometry.offsetX},${geometry.offsetY}) mode=${config.mode}"
-                }
                 ManagedWindowRegistry.register(
                     viewRootImpl = param.thisObject,
                     decorView = view,
@@ -76,7 +72,7 @@ class WindowResizeHooks(
                     isDialogWindow = (targetKind == WindowKind.FULLSCREEN_DIALOG)
                 )
                 HookLogger.d(config) {
-                    "setView[${targetKind.name}] -> ${geometry.targetWidth}x${geometry.targetHeight} " +
+                    "setView[${targetKind.name}] phys=${physW}x${physH} -> ${geometry.targetWidth}x${geometry.targetHeight} " +
                         "offset=(${geometry.offsetX},${geometry.offsetY}) mode=${config.mode}"
                 }
             }
@@ -312,7 +308,8 @@ class WindowResizeHooks(
             paddingGuard
         )
 
-        // Many modern layout/inset paths call setPaddingRelative instead of setPadding.
+        // Many modern layout/inset paths call setPaddingRelative(start, top, end, bottom).
+        // On RTL layouts, start maps to right and end maps to left.
         XposedHelpers.findAndHookMethod(
             View::class.java,
             "setPaddingRelative",
@@ -320,7 +317,21 @@ class WindowResizeHooks(
             Int::class.javaPrimitiveType,
             Int::class.javaPrimitiveType,
             Int::class.javaPrimitiveType,
-            paddingGuard
+            object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    if (internalPaddingUpdate.get() == true) return
+                    val view = param.thisObject as? View ?: return
+                    val state = ManagedWindowRegistry.getPaddingLockedState(view) ?: return
+                    if (!state.config.enabled || state.config.mode != WindowMode.DECOR_PADDING) return
+
+                    val geo = state.geometry
+                    val isRtl = view.layoutDirection == View.LAYOUT_DIRECTION_RTL
+                    param.args[0] = if (isRtl) geo.padRight else geo.padLeft
+                    param.args[1] = geo.padTop
+                    param.args[2] = if (isRtl) geo.padLeft else geo.padRight
+                    param.args[3] = geo.padBottom
+                }
+            }
         )
     }
 
@@ -334,10 +345,11 @@ class WindowResizeHooks(
         }.getOrNull()
 
         if (!config.enabled || isMultiWindowPaused(activity, config)) {
+            val wasManaged = viewRootImpl != null && ManagedWindowRegistry.getByViewRoot(viewRootImpl) != null
             if (viewRootImpl != null) {
                 ManagedWindowRegistry.unregister(viewRootImpl, decorView)
             }
-            if (isMultiWindowPaused(activity, config)) {
+            if (wasManaged || isMultiWindowPaused(activity, config)) {
                 restoreNormalWindow(window, decorView)
             }
             return
@@ -471,6 +483,8 @@ class WindowResizeHooks(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 attrs.fitInsetsTypes = 0
             }
+        } else {
+            attrs.flags = attrs.flags and WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN.inv()
         }
 
         when (config.mode) {
@@ -504,6 +518,11 @@ class WindowResizeHooks(
     ) {
         when (config.mode) {
             WindowMode.WINDOW_LAYOUT -> {
+                // Clean up padding/listener if switching live from DECOR_PADDING -> WINDOW_LAYOUT
+                if (ManagedWindowRegistry.getPaddingLockedState(decorView) != null) {
+                    setPaddingInternal(decorView, 0, 0, 0, 0)
+                    decorView.setOnApplyWindowInsetsListener(null)
+                }
                 // Eliminate ROM-injected drop shadows and rounded corner clipping on smaller windows
                 if (decorView.elevation != 0f) {
                     decorView.elevation = 0f
