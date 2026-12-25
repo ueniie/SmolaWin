@@ -3,7 +3,7 @@ package com.smolawin.lsposed.ui.theme
 import android.content.Context
 import android.os.Build
 import android.provider.Settings
-import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -161,7 +161,7 @@ fun isSystemReducedMotion(context: Context): Boolean {
 fun <T> rememberExpressiveSpatialSpring(
     dampingRatio: Float = 0.72f,
     stiffness: Float = Spring.StiffnessMediumLow
-): AnimationSpec<T> {
+): FiniteAnimationSpec<T> {
     val reduced = LocalReducedMotion.current
     return remember(reduced, dampingRatio, stiffness) {
         if (reduced) snap() else spring(dampingRatio = dampingRatio, stiffness = stiffness)
