@@ -9,4 +9,7 @@
 .externalNativeBuild
 .cxx
 *.jks
+*.p12
 *.keystore
+.signing/
+dist/
