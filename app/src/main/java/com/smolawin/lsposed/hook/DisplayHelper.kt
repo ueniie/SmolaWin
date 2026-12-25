@@ -5,8 +5,11 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.res.Resources
 import android.graphics.Point
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.util.DisplayMetrics
+import android.view.Display
+import android.view.Surface
 import android.view.WindowManager
 
 object DisplayHelper {
@@ -65,8 +68,40 @@ object DisplayHelper {
         return if (w > 0 && h > 0) w to h else null
     }
 
+    /**
+     * Resolves the true physical display size in the current orientation without ever being
+     * poisoned by Activity window bounds, compat downscaling, or mutated app DisplayMetrics.
+     */
     @Suppress("DEPRECATION")
     fun getRealDisplaySize(context: Context): Pair<Int, Int> = withBypassMetricsHook {
+        // 1. DisplayManager default display -> getRealSize / hardware Display.Mode (immune to Activity window size)
+        try {
+            val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+            val display = dm?.getDisplay(Display.DEFAULT_DISPLAY)
+            if (display != null) {
+                val pt = Point()
+                display.getRealSize(pt)
+                if (pt.x > 0 && pt.y > 0) {
+                    cachedPhysicalW = pt.x
+                    cachedPhysicalH = pt.y
+                    return@withBypassMetricsHook pt.x to pt.y
+                }
+                val mode = display.mode
+                if (mode != null && mode.physicalWidth > 0 && mode.physicalHeight > 0) {
+                    val rot = display.rotation
+                    val rotated = rot == Surface.ROTATION_90 || rot == Surface.ROTATION_270
+                    val w = if (rotated) mode.physicalHeight else mode.physicalWidth
+                    val h = if (rotated) mode.physicalWidth else mode.physicalHeight
+                    cachedPhysicalW = w
+                    cachedPhysicalH = h
+                    return@withBypassMetricsHook w to h
+                }
+            }
+        } catch (_: Throwable) {
+            // Fall through
+        }
+
+        // 2. WindowManager maximumWindowMetrics / defaultDisplay
         try {
             val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
             if (wm != null) {
@@ -90,14 +125,14 @@ object DisplayHelper {
                 }
             }
         } catch (_: Throwable) {
-            // Fall through to resources DisplayMetrics
+            // Fall through
         }
-        val dm = context.resources.displayMetrics
-        if (dm.widthPixels > 0 && dm.heightPixels > 0) {
-            cachedPhysicalW = dm.widthPixels
-            cachedPhysicalH = dm.heightPixels
-        }
-        dm.widthPixels to dm.heightPixels
+
+        // 3. Last known cached physical size or immutable system Resources (NEVER mutated app Resources)
+        getLastKnownPhysicalSize()?.let { return@withBypassMetricsHook it }
+
+        val sysDm = Resources.getSystem().displayMetrics
+        sysDm.widthPixels to sysDm.heightPixels
     }
 
     fun findActivity(context: Context?): Activity? {

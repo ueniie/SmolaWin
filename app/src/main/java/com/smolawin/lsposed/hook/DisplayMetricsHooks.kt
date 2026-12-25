@@ -8,6 +8,7 @@ import android.os.Build
 import android.util.DisplayMetrics
 import android.view.Display
 import android.view.View
+import android.view.WindowManager
 import android.view.WindowMetrics
 import com.smolawin.lsposed.config.ConfigStore
 import com.smolawin.lsposed.config.DpiMode
@@ -22,8 +23,8 @@ import kotlin.math.roundToInt
  * Handles both optional DisplayMetrics / WindowMetrics spoofing and DPI scaling policies
  * ([DpiMode.AUTO_SCALE] / [DpiMode.CUSTOM_DPI]).
  *
- * All hooks are guarded by [DisplayHelper.isBypassingMetricsHook] and cache the original
- * system densityDpi once so repeated calls never compound-shrink values.
+ * Always calculates target bounds from true physical screen dimensions (never from already-resized
+ * window bounds or mutated DisplayMetrics) to prevent recursive compound shrinking.
  */
 class DisplayMetricsHooks(
     private val classLoader: ClassLoader,
@@ -47,6 +48,20 @@ class DisplayMetricsHooks(
         return config.enabled && (config.spoofDisplayMetrics || config.dpiMode != DpiMode.KEEP_ORIGINAL)
     }
 
+    private fun resolveOrientationMatchedPhysicalSize(hintW: Int, hintH: Int): Pair<Int, Int>? {
+        val cached = DisplayHelper.getLastKnownPhysicalSize()
+        if (cached != null) {
+            val hintLand = hintW > hintH
+            val cachedLand = cached.first > cached.second
+            return if (hintW > 0 && hintH > 0 && hintW != hintH && hintLand != cachedLand) {
+                cached.second to cached.first
+            } else {
+                cached
+            }
+        }
+        return if (hintW > 0 && hintH > 0) hintW to hintH else null
+    }
+
     private fun applyToDisplayMetrics(
         dm: DisplayMetrics,
         config: WindowConfig,
@@ -55,19 +70,7 @@ class DisplayMetricsHooks(
         val (physW, physH) = if (useLiveDmAsPhysical && dm.widthPixels > 0 && dm.heightPixels > 0) {
             dm.widthPixels to dm.heightPixels
         } else {
-            val cached = DisplayHelper.getLastKnownPhysicalSize()
-            if (cached != null) {
-                // Match cached physical dimensions to current dm orientation if rotated
-                val dmLand = dm.widthPixels > dm.heightPixels
-                val cachedLand = cached.first > cached.second
-                if (dm.widthPixels > 0 && dm.heightPixels > 0 && dm.widthPixels != dm.heightPixels && dmLand != cachedLand) {
-                    cached.second to cached.first
-                } else {
-                    cached
-                }
-            } else {
-                dm.widthPixels to dm.heightPixels
-            }
+            resolveOrientationMatchedPhysicalSize(dm.widthPixels, dm.heightPixels) ?: return
         }
         if (physW <= 0 || physH <= 0) return
 
@@ -124,7 +127,8 @@ class DisplayMetricsHooks(
                         if (!config.enabled || !config.spoofDisplayMetrics) return
 
                         val pt = param.args[0] as? Point ?: return
-                        val geo = WindowSizeCalculator.calculate(pt.x, pt.y, config) ?: return
+                        val (physW, physH) = resolveOrientationMatchedPhysicalSize(pt.x, pt.y) ?: return
+                        val geo = WindowSizeCalculator.calculate(physW, physH, config) ?: return
                         pt.x = geo.targetWidth
                         pt.y = geo.targetHeight
                     }
@@ -167,11 +171,10 @@ class DisplayMetricsHooks(
                         val resConfig = param.args[0] as? Configuration ?: return
                         val dmArg = if (param.args.size >= 2) param.args[1] as? DisplayMetrics else null
 
-                        val physSize = DisplayHelper.getLastKnownPhysicalSize()
-                            ?: dmArg?.let { it.widthPixels to it.heightPixels }
-                            ?: return
-                        val geo = WindowSizeCalculator.calculate(physSize.first, physSize.second, config)
-                            ?: return
+                        val hintW = dmArg?.widthPixels ?: 0
+                        val hintH = dmArg?.heightPixels ?: 0
+                        val (physW, physH) = resolveOrientationMatchedPhysicalSize(hintW, hintH) ?: return
+                        val geo = WindowSizeCalculator.calculate(physW, physH, config) ?: return
 
                         val origDpi = DisplayHelper.getOriginalDensityDpi(
                             resConfig.densityDpi.takeIf { it > 0 } ?: DisplayMetrics.DENSITY_DEFAULT
@@ -213,9 +216,13 @@ class DisplayMetricsHooks(
                         val config = configReader.getConfig()
                         if (!config.enabled || !config.spoofDisplayMetrics) return
 
+                        val view = param.thisObject as? View ?: return
                         val rect = param.args[0] as? Rect ?: return
                         if (rect.width() <= 0 || rect.height() <= 0) return
-                        val geo = WindowSizeCalculator.calculate(rect.width(), rect.height(), config) ?: return
+
+                        // Always compute from true physical screen size, NEVER from already-shrunk rect!
+                        val (physW, physH) = DisplayHelper.getRealDisplaySize(view.context)
+                        val geo = WindowSizeCalculator.calculate(physW, physH, config) ?: return
                         rect.set(0, 0, geo.targetWidth, geo.targetHeight)
                     }
                 }
@@ -239,11 +246,20 @@ class DisplayMetricsHooks(
 
                         val orig = param.result as? WindowMetrics ?: return
                         val origBounds = orig.bounds
-                        val geo = WindowSizeCalculator.calculate(
-                            origBounds.width(),
-                            origBounds.height(),
-                            config
-                        ) ?: return
+
+                        // Query true maximumWindowMetrics bounds instead of origBounds to avoid double-shrinking
+                        val maxBounds = DisplayHelper.withBypassMetricsHook {
+                            runCatching {
+                                (param.thisObject as? WindowManager)?.maximumWindowMetrics?.bounds
+                            }.getOrNull()
+                        }
+                        val (physW, physH) = if (maxBounds != null && maxBounds.width() > 0 && maxBounds.height() > 0) {
+                            maxBounds.width() to maxBounds.height()
+                        } else {
+                            resolveOrientationMatchedPhysicalSize(origBounds.width(), origBounds.height()) ?: return
+                        }
+
+                        val geo = WindowSizeCalculator.calculate(physW, physH, config) ?: return
 
                         val newRect = if (config.spoofDisplayMetrics) {
                             Rect(0, 0, geo.targetWidth, geo.targetHeight)

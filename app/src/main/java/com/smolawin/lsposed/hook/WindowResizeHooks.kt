@@ -64,6 +64,10 @@ class WindowResizeHooks(
 
                 applyLayoutParams(attrs, config, geometry)
                 applyDecorViewStyle(view, config, geometry)
+                HookLogger.d(config) {
+                    "setLayoutParams[${targetKind.name}] phys=${physW}x${physH} -> ${geometry.targetWidth}x${geometry.targetHeight} " +
+                        "offset=(${geometry.offsetX},${geometry.offsetY}) mode=${config.mode}"
+                }
                 ManagedWindowRegistry.register(
                     viewRootImpl = param.thisObject,
                     decorView = view,
@@ -103,6 +107,10 @@ class WindowResizeHooks(
 
                 applyLayoutParams(attrs, config, geometry)
                 applyDecorViewStyle(view, config, geometry)
+                HookLogger.d(config) {
+                    "setLayoutParams[${targetKind.name}] phys=${physW}x${physH} -> ${geometry.targetWidth}x${geometry.targetHeight} " +
+                        "offset=(${geometry.offsetX},${geometry.offsetY}) mode=${config.mode}"
+                }
                 ManagedWindowRegistry.register(
                     viewRootImpl = param.thisObject,
                     decorView = view,
@@ -197,7 +205,8 @@ class WindowResizeHooks(
                         val flags = param.args[0] as? Int ?: return
                         val mask = param.args[1] as? Int ?: return
                         val forbidden = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+                            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                            WindowManager.LayoutParams.FLAG_SCALED
                         if ((mask and forbidden) != 0 && (flags and forbidden) != 0) {
                             param.args[0] = flags and forbidden.inv()
                         }
@@ -446,8 +455,10 @@ class WindowResizeHooks(
         geometry: ResolvedWindowGeometry
     ) {
         // Keep window modal so black-border touches never leak to Launcher / underlying apps.
+        // Also clear FLAG_SCALED so games changing internal render resolution cannot collapse the window frame.
         attrs.flags = attrs.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL.inv()
         attrs.flags = attrs.flags and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH.inv()
+        attrs.flags = attrs.flags and WindowManager.LayoutParams.FLAG_SCALED.inv()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             attrs.layoutInDisplayCutoutMode =
