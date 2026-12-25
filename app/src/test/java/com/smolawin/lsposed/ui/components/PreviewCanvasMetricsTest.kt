@@ -55,10 +55,10 @@ class PreviewCanvasMetricsTest {
     fun hitTestTracksOffsetBlueBoxAccurately() {
         val cfg = WindowConfig(
             sizeMode = SizeSpecMode.PERCENTAGE,
-            widthPercent = 50,
+            widthPercent = 40,
             heightPercent = 40,
-            offsetXPx = 200,
-            offsetYPx = -400
+            offsetXPx = 300,
+            offsetYPx = -600
         )
         val geo = WindowSizeCalculator.calculate(1080, 2400, cfg)!!
         val m = computePreviewCanvasMetrics(
