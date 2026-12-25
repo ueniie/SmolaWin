@@ -4,7 +4,7 @@ import com.smolawin.lsposed.config.WindowConfig
 import de.robv.android.xposed.XposedBridge
 
 object HookLogger {
-    private const val TAG = "SmolaWin"
+    const val TAG = "SmolaWin"
 
     inline fun d(config: WindowConfig, msg: () -> String) {
         if (config.debugLogging) {
