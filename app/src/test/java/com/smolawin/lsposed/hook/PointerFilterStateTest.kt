@@ -272,6 +272,33 @@ class PointerFilterStateTest {
     }
 
     @Test
+    fun midGestureResetStillDeliversActionUpToPreventStuckJoystick() {
+        val filter = PointerFilterState()
+        val buf = RewriteBuffer()
+
+        // Finger starts inside joystick
+        assertEquals(
+            Verdict.PASS_THROUGH,
+            filter.process(
+                ACTION_DOWN, 0, 1, intArrayOf(0), floatArrayOf(120f), floatArrayOf(600f),
+                100L, 100L, 0, left, top, right, bottom, buf
+            )
+        )
+
+        // Simulate mid-gesture state reset (e.g., transient focus/pause event)
+        filter.reset()
+
+        // Finger lifts -> MUST NOT be dropped (otherwise joystick stays stuck forever!)
+        assertEquals(
+            Verdict.PASS_THROUGH,
+            filter.process(
+                ACTION_UP, 0, 1, intArrayOf(0), floatArrayOf(-30f), floatArrayOf(600f),
+                200L, 100L, 0, left, top, right, bottom, buf
+            )
+        )
+    }
+
+    @Test
     fun handlesOverflowPointerIdsAbove31AndActionOutside() {
         val filter = PointerFilterState()
         val buf = RewriteBuffer()

@@ -249,10 +249,7 @@ class WindowResizeHooks(
                 override fun afterHookedMethod(param: MethodHookParam) {
                     val activity = param.thisObject as? Activity ?: return
                     val hasFocus = param.args[0] as? Boolean ?: false
-                    if (!hasFocus) {
-                        ManagedWindowRegistry.resetTouchFilterForDecorView(activity.window?.decorView)
-                        return
-                    }
+                    if (!hasFocus) return
                     refreshActivityWindow(activity, configReader.getConfig())
                 }
             }

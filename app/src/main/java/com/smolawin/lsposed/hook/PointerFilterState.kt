@@ -148,9 +148,10 @@ class PointerFilterState {
                     return Verdict.DROP
                 }
 
+                // Never drop UP for a non-blocked pointer (e.g., mid-gesture attach or state reset):
+                // treat it as active so joysticks/buttons always receive release events.
                 if (!containsActive(pid)) {
-                    // Unknown pointer lifting mid-gesture.
-                    return Verdict.DROP
+                    addActive(pid)
                 }
 
                 // Collect active pointers BEFORE removing the lifting pointer (UP event must include it).
@@ -179,13 +180,13 @@ class PointerFilterState {
 
             ACTION_UP -> {
                 val pid = pointerIds[0]
-                val wasActive = removeActive(pid)
+                val wasBlocked = removeBlocked(pid)
                 val dt = if (hasSyntheticDownTime) syntheticDownTime else originalDownTime
                 val hadSynthetic = hasSyntheticDownTime
 
                 reset()
 
-                if (!wasActive) {
+                if (wasBlocked) {
                     Verdict.DROP
                 } else if (!hadSynthetic && pointerCount == 1) {
                     Verdict.PASS_THROUGH
