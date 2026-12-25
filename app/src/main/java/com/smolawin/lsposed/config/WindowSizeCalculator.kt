@@ -149,4 +149,27 @@ object WindowSizeCalculator {
             DpiMode.CUSTOM_DPI -> config.customDpi.coerceIn(WindowConfig.MIN_DPI, WindowConfig.MAX_DPI)
         }
     }
+
+    /**
+     * Fits a long:short aspect ratio (e.g. 16:9, 4:3, 1:1) cleanly inside the given physical
+     * display dimensions, automatically matching the display's portrait/landscape orientation.
+     */
+    fun fitAspect(physW: Int, physH: Int, longRatio: Double, shortRatio: Double): Pair<Int, Int> {
+        if (physW <= 0 || physH <= 0 || longRatio <= 0.0 || shortRatio <= 0.0) {
+            return WindowConfig.MIN_DIMENSION_PX to WindowConfig.MIN_DIMENSION_PX
+        }
+        val minW = WindowConfig.MIN_DIMENSION_PX.coerceAtMost(physW)
+        val minH = WindowConfig.MIN_DIMENSION_PX.coerceAtMost(physH)
+        val isLandscape = physW >= physH
+        val (w, h) = if (isLandscape) {
+            val ratio = longRatio / shortRatio
+            val fitW = (physH * ratio).roundToInt()
+            if (fitW <= physW) fitW to physH else physW to (physW / ratio).roundToInt()
+        } else {
+            val ratio = shortRatio / longRatio
+            val fitH = (physW / ratio).roundToInt()
+            if (fitH <= physH) physW to fitH else (physH * ratio).roundToInt() to physH
+        }
+        return w.coerceIn(minW, physW) to h.coerceIn(minH, physH)
+    }
 }

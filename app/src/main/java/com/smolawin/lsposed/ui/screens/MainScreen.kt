@@ -229,7 +229,7 @@ fun MainScreen(
             item(key = "preview") {
                 ExpressiveSectionCard(
                     title = "交互式黑边预览",
-                    subtitle = "拖动蓝框微调位置（居中磁吸），双击复归居中"
+                    subtitle = "仅在蓝框内拖动微调位置（居中磁吸），双击蓝框归零居中"
                 ) {
                     ExpressiveScreenPreview(
                         physicalWidth = physicalWidth,
@@ -357,7 +357,7 @@ fun MainScreen(
                                         item {
                                             AssistChip(
                                                 onClick = {
-                                                    val (w, h) = fitAspect(physicalWidth, physicalHeight, 16.0, 9.0)
+                                                    val (w, h) = WindowSizeCalculator.fitAspect(physicalWidth, physicalHeight, 16.0, 9.0)
                                                     onConfigChange(config.copy(widthPx = w, heightPx = h))
                                                 },
                                                 label = { Text("16:9", style = TabularNumericStyle) }
@@ -366,7 +366,7 @@ fun MainScreen(
                                         item {
                                             AssistChip(
                                                 onClick = {
-                                                    val (w, h) = fitAspect(physicalWidth, physicalHeight, 4.0, 3.0)
+                                                    val (w, h) = WindowSizeCalculator.fitAspect(physicalWidth, physicalHeight, 4.0, 3.0)
                                                     onConfigChange(config.copy(widthPx = w, heightPx = h))
                                                 },
                                                 label = { Text("4:3", style = TabularNumericStyle) }
@@ -375,7 +375,7 @@ fun MainScreen(
                                         item {
                                             AssistChip(
                                                 onClick = {
-                                                    val (w, h) = fitAspect(physicalWidth, physicalHeight, 1.0, 1.0)
+                                                    val (w, h) = WindowSizeCalculator.fitAspect(physicalWidth, physicalHeight, 1.0, 1.0)
                                                     onConfigChange(config.copy(widthPx = w, heightPx = h))
                                                 },
                                                 label = { Text("1:1", style = TabularNumericStyle) }
@@ -713,6 +713,7 @@ fun MainScreen(
             },
             confirmButton = {
                 TextButton(
+                    enabled = name.isNotBlank(),
                     onClick = {
                         val trimmed = name.trim()
                         if (trimmed.isNotEmpty()) {
@@ -837,18 +838,5 @@ private fun StatusHeroCard(
                 }
             }
         }
-    }
-}
-
-private fun fitAspect(physW: Int, physH: Int, longRatio: Double, shortRatio: Double): Pair<Int, Int> {
-    val isLandscape = physW >= physH
-    return if (isLandscape) {
-        val ratio = longRatio / shortRatio
-        val fitW = (physH * ratio).roundToInt()
-        if (fitW <= physW) fitW to physH else physW to (physW / ratio).roundToInt()
-    } else {
-        val ratio = shortRatio / longRatio
-        val fitH = (physW / ratio).roundToInt()
-        if (fitH <= physH) physW to fitH else (physH * ratio).roundToInt() to physH
     }
 }

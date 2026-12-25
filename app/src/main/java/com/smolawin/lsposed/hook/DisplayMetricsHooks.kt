@@ -49,17 +49,26 @@ class DisplayMetricsHooks(
     }
 
     private fun resolveOrientationMatchedPhysicalSize(hintW: Int, hintH: Int): Pair<Int, Int>? {
-        val cached = DisplayHelper.getLastKnownPhysicalSize()
-        if (cached != null) {
-            val hintLand = hintW > hintH
-            val cachedLand = cached.first > cached.second
-            return if (hintW > 0 && hintH > 0 && hintW != hintH && hintLand != cachedLand) {
-                cached.second to cached.first
-            } else {
-                cached
+        val base = DisplayHelper.getLastKnownPhysicalSize()
+            ?: DisplayHelper.withBypassMetricsHook {
+                runCatching {
+                    val sysDm = Resources.getSystem().displayMetrics
+                    if (sysDm.widthPixels >= 100 && sysDm.heightPixels >= 100) {
+                        sysDm.widthPixels to sysDm.heightPixels
+                    } else {
+                        null
+                    }
+                }.getOrNull()
             }
+            ?: if (hintW >= 100 && hintH >= 100) hintW to hintH else return null
+
+        val hintLand = hintW > hintH
+        val baseLand = base.first > base.second
+        return if (hintW > 0 && hintH > 0 && hintW != hintH && hintLand != baseLand) {
+            base.second to base.first
+        } else {
+            base
         }
-        return if (hintW > 0 && hintH > 0) hintW to hintH else null
     }
 
     private fun applyToDisplayMetrics(

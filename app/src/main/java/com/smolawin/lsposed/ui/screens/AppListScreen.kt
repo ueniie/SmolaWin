@@ -73,6 +73,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,6 +103,7 @@ import com.smolawin.lsposed.ui.theme.rememberExpressiveSpatialSpring
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 @Immutable
 data class InstalledAppItem(
@@ -130,10 +132,14 @@ fun AppListScreen(
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
 
-    var query by remember { mutableStateOf("") }
-    var showSystem by remember { mutableStateOf(false) }
-    var onlyCustom by remember { mutableStateOf(false) }
-    var editingApp by remember { mutableStateOf<InstalledAppItem?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var showSystem by rememberSaveable { mutableStateOf(false) }
+    var onlyCustom by rememberSaveable { mutableStateOf(false) }
+    var editingPkg by rememberSaveable { mutableStateOf<String?>(null) }
+    val editingApp = remember(apps, editingPkg) {
+        val pkg = editingPkg ?: return@remember null
+        apps.firstOrNull { it.packageName == pkg }
+    }
 
     // Async bounded LRU icon cache to maintain 120Hz scrolling across 300+ installed apps
     val iconCache = remember { LruCache<String, ImageBitmap>(120) }
@@ -255,7 +261,7 @@ fun AppListScreen(
                             iconCache = iconCache,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                editingApp = item
+                                editingPkg = item.packageName
                             }
                         )
                     }
@@ -274,16 +280,16 @@ fun AppListScreen(
             hasExistingOverride = existing != null,
             physicalWidth = physicalWidth,
             physicalHeight = physicalHeight,
-            onDismiss = { editingApp = null },
+            onDismiss = { editingPkg = null },
             onOpenSystemSettings = { onOpenAppSettings(app.packageName) },
             onResetToGlobal = {
                 onRemoveOverride(app.packageName)
-                editingApp = null
+                editingPkg = null
                 scope.launch { snackbarHostState.showSnackbar("已恢复跟随全局：${app.appName}") }
             },
             onSave = { updated ->
                 onSaveOverride(app.packageName, updated)
-                editingApp = null
+                editingPkg = null
                 scope.launch { snackbarHostState.showSnackbar("已保存 ${app.appName}，重启应用生效") }
             }
         )
@@ -422,8 +428,16 @@ private fun PerAppConfigBottomSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val haptic = LocalHapticFeedback.current
-    var cfg by remember(app.packageName, initialConfig) { mutableStateOf(initialConfig) }
-    var editingAspect by remember { mutableStateOf<String?>(null) }
+    var cfgJson by rememberSaveable(app.packageName, initialConfig) {
+        mutableStateOf(initialConfig.toJson().toString())
+    }
+    val cfg = remember(cfgJson, initialConfig) {
+        runCatching { WindowConfig.fromJson(JSONObject(cfgJson), initialConfig) }.getOrDefault(initialConfig)
+    }
+    fun updateCfg(next: WindowConfig) {
+        cfgJson = next.toJson().toString()
+    }
+    var editingAspect by rememberSaveable(app.packageName) { mutableStateOf<String?>(null) }
 
     val maxDim = maxOf(physicalWidth, physicalHeight).coerceAtLeast(WindowConfig.MIN_DIMENSION_PX + 100)
     val liveGeo = remember(physicalWidth, physicalHeight, cfg) {
@@ -479,8 +493,8 @@ private fun PerAppConfigBottomSheet(
                 physicalWidth = physicalWidth,
                 physicalHeight = physicalHeight,
                 config = cfg,
-                onOffsetChanged = { ox, oy -> cfg = cfg.copy(offsetXPx = ox, offsetYPx = oy) },
-                modifier = Modifier.height(172.dp)
+                onOffsetChanged = { ox, oy -> updateCfg(cfg.copy(offsetXPx = ox, offsetYPx = oy)) },
+                canvasHeight = 168.dp
             )
 
             ExpressiveSwitchRow(
@@ -488,13 +502,13 @@ private fun PerAppConfigBottomSheet(
                 subtitle = "关闭可单独停用此应用而不影响其他应用",
                 icon = Icons.Rounded.PowerSettingsNew,
                 checked = cfg.enabled,
-                onCheckedChange = { cfg = cfg.copy(enabled = it) }
+                onCheckedChange = { updateCfg(cfg.copy(enabled = it)) }
             )
 
             ExpressiveConnectedSelector(
                 options = listOf("精确像素", "屏幕百分比", "比例+缩放"),
                 selectedIndex = cfg.sizeMode.id,
-                onSelected = { idx -> cfg = cfg.copy(sizeMode = SizeSpecMode.fromId(idx)) }
+                onSelected = { idx -> updateCfg(cfg.copy(sizeMode = SizeSpecMode.fromId(idx))) }
             )
 
             AnimatedContent(
@@ -510,14 +524,14 @@ private fun PerAppConfigBottomSheet(
                                 value = cfg.widthPx,
                                 valueRange = WindowConfig.MIN_DIMENSION_PX..maxDim,
                                 unit = "px",
-                                onValueChange = { cfg = cfg.copy(widthPx = it) }
+                                onValueChange = { updateCfg(cfg.copy(widthPx = it)) }
                             )
                             ExpressiveSliderNumberControl(
                                 label = "目标高度",
                                 value = cfg.heightPx,
                                 valueRange = WindowConfig.MIN_DIMENSION_PX..maxDim,
                                 unit = "px",
-                                onValueChange = { cfg = cfg.copy(heightPx = it) }
+                                onValueChange = { updateCfg(cfg.copy(heightPx = it)) }
                             )
                         }
 
@@ -527,14 +541,14 @@ private fun PerAppConfigBottomSheet(
                                 value = cfg.widthPercent,
                                 valueRange = WindowConfig.MIN_PERCENT..WindowConfig.MAX_PERCENT,
                                 unit = "%",
-                                onValueChange = { cfg = cfg.copy(widthPercent = it) }
+                                onValueChange = { updateCfg(cfg.copy(widthPercent = it)) }
                             )
                             ExpressiveSliderNumberControl(
                                 label = "高度占比",
                                 value = cfg.heightPercent,
                                 valueRange = WindowConfig.MIN_PERCENT..WindowConfig.MAX_PERCENT,
                                 unit = "%",
-                                onValueChange = { cfg = cfg.copy(heightPercent = it) }
+                                onValueChange = { updateCfg(cfg.copy(heightPercent = it)) }
                             )
                         }
 
@@ -559,7 +573,7 @@ private fun PerAppConfigBottomSheet(
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(listOf(16 to 9, 4 to 3, 1 to 1, 21 to 9)) { (rw, rh) ->
                                     AssistChip(
-                                        onClick = { cfg = cfg.copy(aspectW = rw, aspectH = rh) },
+                                        onClick = { updateCfg(cfg.copy(aspectW = rw, aspectH = rh)) },
                                         label = { Text("$rw:$rh", style = TabularNumericStyle) }
                                     )
                                 }
@@ -569,7 +583,7 @@ private fun PerAppConfigBottomSheet(
                                 value = cfg.aspectScalePercent,
                                 valueRange = WindowConfig.MIN_PERCENT..WindowConfig.MAX_PERCENT,
                                 unit = "%",
-                                onValueChange = { cfg = cfg.copy(aspectScalePercent = it) }
+                                onValueChange = { updateCfg(cfg.copy(aspectScalePercent = it)) }
                             )
                         }
                     }
@@ -583,7 +597,7 @@ private fun PerAppConfigBottomSheet(
                 unit = "px",
                 allowNegative = true,
                 snapZeroThreshold = 12,
-                onValueChange = { cfg = cfg.copy(offsetXPx = it) }
+                onValueChange = { updateCfg(cfg.copy(offsetXPx = it)) }
             )
             ExpressiveSliderNumberControl(
                 label = "垂直偏移 Y",
@@ -592,26 +606,26 @@ private fun PerAppConfigBottomSheet(
                 unit = "px",
                 allowNegative = true,
                 snapZeroThreshold = 12,
-                onValueChange = { cfg = cfg.copy(offsetYPx = it) }
+                onValueChange = { updateCfg(cfg.copy(offsetYPx = it)) }
             )
             ExpressiveSliderNumberControl(
                 label = "边缘额外防误触内缩",
                 value = cfg.deadzoneMarginPx,
                 valueRange = 0..160,
                 unit = "px",
-                onValueChange = { cfg = cfg.copy(deadzoneMarginPx = it) }
+                onValueChange = { updateCfg(cfg.copy(deadzoneMarginPx = it)) }
             )
 
             ExpressiveConnectedSelector(
                 options = listOf("窗口尺寸（推荐）", "黑边容器（兼容）"),
                 selectedIndex = cfg.mode.id,
-                onSelected = { idx -> cfg = cfg.copy(mode = WindowMode.fromId(idx)) }
+                onSelected = { idx -> updateCfg(cfg.copy(mode = WindowMode.fromId(idx))) }
             )
 
             ExpressiveConnectedSelector(
                 options = listOf("原样 DPI", "等比缩放", "自定义"),
                 selectedIndex = cfg.dpiMode.id,
-                onSelected = { idx -> cfg = cfg.copy(dpiMode = DpiMode.fromId(idx)) }
+                onSelected = { idx -> updateCfg(cfg.copy(dpiMode = DpiMode.fromId(idx))) }
             )
 
             AnimatedVisibility(
@@ -624,7 +638,7 @@ private fun PerAppConfigBottomSheet(
                     value = cfg.customDpi,
                     valueRange = WindowConfig.MIN_DPI..WindowConfig.MAX_DPI,
                     unit = "dpi",
-                    onValueChange = { cfg = cfg.copy(customDpi = it) }
+                    onValueChange = { updateCfg(cfg.copy(customDpi = it)) }
                 )
             }
 
@@ -633,42 +647,42 @@ private fun PerAppConfigBottomSheet(
                 subtitle = "独立过滤黑边指针并钳位滑动边缘",
                 icon = Icons.Rounded.DoNotTouch,
                 checked = cfg.blockBorderTouch,
-                onCheckedChange = { cfg = cfg.copy(blockBorderTouch = it) }
+                onCheckedChange = { updateCfg(cfg.copy(blockBorderTouch = it)) }
             )
             ExpressiveSwitchRow(
                 title = "随横竖屏自动交换宽高",
                 subtitle = "旋转屏幕时自动匹配方向",
                 icon = Icons.Rounded.ScreenRotation,
                 checked = cfg.autoSwapOrientation,
-                onCheckedChange = { cfg = cfg.copy(autoSwapOrientation = it) }
+                onCheckedChange = { updateCfg(cfg.copy(autoSwapOrientation = it)) }
             )
             ExpressiveSwitchRow(
                 title = "沉浸式纯黑边",
                 subtitle = "隐藏状态栏与导航栏",
                 icon = Icons.Rounded.Fullscreen,
                 checked = cfg.immersiveMode,
-                onCheckedChange = { cfg = cfg.copy(immersiveMode = it) }
+                onCheckedChange = { updateCfg(cfg.copy(immersiveMode = it)) }
             )
             ExpressiveSwitchRow(
                 title = "约束全屏弹窗 Dialog",
                 subtitle = "同步限制应用内全屏覆盖弹窗",
                 icon = Icons.Rounded.Layers,
                 checked = cfg.constrainFullscreenDialogs,
-                onCheckedChange = { cfg = cfg.copy(constrainFullscreenDialogs = it) }
+                onCheckedChange = { updateCfg(cfg.copy(constrainFullscreenDialogs = it)) }
             )
             ExpressiveSwitchRow(
                 title = "分屏/小窗自动暂停",
                 subtitle = "进入多窗口模式时自动退让",
                 icon = Icons.Rounded.Splitscreen,
                 checked = cfg.pauseInMultiWindow,
-                onCheckedChange = { cfg = cfg.copy(pauseInMultiWindow = it) }
+                onCheckedChange = { updateCfg(cfg.copy(pauseInMultiWindow = it)) }
             )
             ExpressiveSwitchRow(
                 title = "伪装应用内屏幕分辨率",
                 subtitle = "仅个别排版异常的应用需开启",
                 icon = Icons.Rounded.ScreenshotMonitor,
                 checked = cfg.spoofDisplayMetrics,
-                onCheckedChange = { cfg = cfg.copy(spoofDisplayMetrics = it) }
+                onCheckedChange = { updateCfg(cfg.copy(spoofDisplayMetrics = it)) }
             )
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -718,7 +732,7 @@ private fun PerAppConfigBottomSheet(
             allowNegative = false,
             onDismiss = { editingAspect = null },
             onConfirm = { v ->
-                cfg = if (isW) cfg.copy(aspectW = v) else cfg.copy(aspectH = v)
+                updateCfg(if (isW) cfg.copy(aspectW = v) else cfg.copy(aspectH = v))
                 editingAspect = null
             }
         )

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -129,6 +130,7 @@ fun ExpressiveConnectedSelector(
                     }
                 },
                 shapes = shapes,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
@@ -164,7 +166,8 @@ fun ExpressiveSliderNumberControl(
     val safeMin = valueRange.first
     val isLockedZero = valueRange.first == valueRange.last
     val safeMax = valueRange.last.coerceAtLeast(safeMin + 1)
-    val clampedSliderVal = value.coerceIn(safeMin, safeMax).toFloat()
+    val effectiveValue = if (isLockedZero) safeMin else value.coerceIn(safeMin, safeMax)
+    val clampedSliderVal = effectiveValue.toFloat()
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -192,9 +195,9 @@ fun ExpressiveSliderNumberControl(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val prefix = if (allowNegative && value > 0) "+" else ""
+                    val prefix = if (allowNegative && effectiveValue > 0) "+" else ""
                     Text(
-                        text = if (isLockedZero) "已满边 (0 $unit)".trim() else "$prefix$value $unit".trim(),
+                        text = if (isLockedZero) "已满边 (0 $unit)".trim() else "$prefix$effectiveValue $unit".trim(),
                         style = TabularNumericStyle.copy(fontSize = 13.sp),
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
@@ -237,7 +240,7 @@ fun ExpressiveSliderNumberControl(
     if (showExactDialog) {
         ExactNumberInputDialog(
             title = label,
-            initialValue = value,
+            initialValue = effectiveValue,
             minValue = safeMin,
             maxValue = safeMax,
             unit = unit,

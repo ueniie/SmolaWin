@@ -406,6 +406,7 @@ class WindowResizeHooks(
         }
         setPaddingInternal(decorView, 0, 0, 0, 0)
         decorView.setOnApplyWindowInsetsListener(null)
+        decorView.requestApplyInsets()
     }
 
     private enum class WindowKind {
@@ -481,10 +482,18 @@ class WindowResizeHooks(
         if (config.immersiveMode) {
             attrs.flags = attrs.flags or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                attrs.fitInsetsTypes = 0
+                val immersiveTypes = WindowInsets.Type.statusBars() or
+                    WindowInsets.Type.navigationBars() or
+                    WindowInsets.Type.displayCutout()
+                attrs.fitInsetsTypes = attrs.fitInsetsTypes and immersiveTypes.inv()
             }
         } else {
             attrs.flags = attrs.flags and WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN.inv()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                attrs.fitInsetsTypes = attrs.fitInsetsTypes or
+                    WindowInsets.Type.statusBars() or
+                    WindowInsets.Type.navigationBars()
+            }
         }
 
         when (config.mode) {
@@ -599,7 +608,14 @@ class WindowResizeHooks(
         try {
             window.statusBarColor = Color.BLACK
             window.navigationBarColor = Color.BLACK
-            if (!config.immersiveMode) return
+            if (!config.immersiveMode) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    window.insetsController?.show(
+                        WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars()
+                    )
+                }
+                return
+            }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 window.setDecorFitsSystemWindows(false)

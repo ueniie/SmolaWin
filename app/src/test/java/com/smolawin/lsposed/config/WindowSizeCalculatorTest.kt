@@ -127,4 +127,19 @@ class WindowSizeCalculatorTest {
             )
         )
     }
+
+    @Test
+    fun fitAspectMatchesPortraitAndLandscapeCorrectly() {
+        // Tall portrait phone (1080 x 2400) -> 16:9 should produce 1080 x 1920 (9:16 portrait), NOT 1080 x 608
+        assertEquals(1080 to 1920, WindowSizeCalculator.fitAspect(1080, 2400, 16.0, 9.0))
+        assertEquals(1080 to 1440, WindowSizeCalculator.fitAspect(1080, 2400, 4.0, 3.0))
+        assertEquals(1080 to 1080, WindowSizeCalculator.fitAspect(1080, 2400, 1.0, 1.0))
+
+        // Shorter portrait tablet (1080 x 1600) -> 16:9 constrained by height -> 900 x 1600
+        assertEquals(900 to 1600, WindowSizeCalculator.fitAspect(1080, 1600, 16.0, 9.0))
+
+        // Wide landscape phone (2400 x 1080) -> 16:9 -> 1920 x 1080
+        assertEquals(1920 to 1080, WindowSizeCalculator.fitAspect(2400, 1080, 16.0, 9.0))
+        assertEquals(1440 to 1080, WindowSizeCalculator.fitAspect(2400, 1080, 4.0, 3.0))
+    }
 }
