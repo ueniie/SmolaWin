@@ -168,7 +168,7 @@ fun MainScreen(
                         Text("应用配置", style = MaterialTheme.typography.labelLarge)
                     }
                 },
-                colors = TopAppBarDefaults.largeTopAppBarColors(
+                colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
