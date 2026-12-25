@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -210,6 +211,16 @@ private fun TouchTestScreen(
         }
     }
 
+    // Reset transient finger state cleanly on orientation/size change
+    LaunchedEffect(canvasSize) {
+        touchFilter.reset()
+        activeFingers.clear()
+        blockedPulses.clear()
+        activeCount = 0
+        pulseAnimRunning = false
+        drawTick++
+    }
+
     // Drive fade-out animation only while blocked border rings are alive
     LaunchedEffect(pulseAnimRunning) {
         while (pulseAnimRunning) {
@@ -311,11 +322,7 @@ private fun TouchTestScreen(
 
                     when (val result = touchFilter.filter(event, filterBounds)) {
                         TouchBorderFilter.Result.PassThrough -> applySanitizedEvent(event)
-                        TouchBorderFilter.Result.Drop -> {
-                            if (event.actionMasked == MotionEvent.ACTION_MOVE) {
-                                blockedCount++
-                            }
-                        }
+                        TouchBorderFilter.Result.Drop -> Unit
                         is TouchBorderFilter.Result.Replace -> {
                             try {
                                 applySanitizedEvent(result.newEvent)
@@ -435,13 +442,14 @@ private fun TouchTestScreen(
             }
         }
 
-        // Expressive translucent pill HUD at top
+        // Expressive translucent pill HUD at top (clears both status bar & camera cutout)
         Surface(
             shape = CircleShape,
             color = Color(0xD9111827),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
+                .displayCutoutPadding()
                 .padding(horizontal = 14.dp, vertical = 12.dp)
                 .fillMaxWidth()
         ) {

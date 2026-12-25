@@ -18,6 +18,7 @@ import com.smolawin.lsposed.hook.DisplayHelper
 import com.smolawin.lsposed.hook.ModuleStatus
 import com.smolawin.lsposed.ui.screens.MainScreen
 import com.smolawin.lsposed.ui.theme.SmolaWinTheme
+import org.json.JSONObject
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
@@ -73,9 +74,12 @@ class MainActivity : ComponentActivity() {
         val systemDpi = resources.displayMetrics.densityDpi
 
         prefsHandle = ConfigStore.openModulePrefs(this)
-        val initialCfg = ConfigStore.loadGlobalConfig(prefsHandle.prefs)
-        currentConfig = initialCfg
-        savedConfig = initialCfg
+        val persistedCfg = ConfigStore.loadGlobalConfig(prefsHandle.prefs)
+        val restoredDraft = savedInstanceState?.getString(KEY_DRAFT_CONFIG)?.let { raw ->
+            runCatching { WindowConfig.fromJson(JSONObject(raw)) }.getOrNull()
+        }
+        currentConfig = restoredDraft ?: persistedCfg
+        savedConfig = persistedCfg
         profiles = ConfigStore.loadAllProfiles(prefsHandle.prefs)
 
         val isActive = ModuleStatus.isModuleActive() && prefsHandle.isWorldReadable
@@ -128,5 +132,14 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(KEY_DRAFT_CONFIG, currentConfig.toJson().toString())
+    }
+
+    companion object {
+        private const val KEY_DRAFT_CONFIG = "draft_config_json"
     }
 }

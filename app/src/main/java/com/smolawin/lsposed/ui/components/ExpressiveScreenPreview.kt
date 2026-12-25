@@ -65,7 +65,7 @@ fun ExpressiveScreenPreview(
     val latestCallback by rememberUpdatedState(onOffsetChanged)
 
     var isDragging by remember { mutableStateOf(false) }
-    var activeScale by remember { mutableFloatStateOf(1f) }
+    val activeScaleHolder = remember { floatArrayOf(1f) }
     var dragAccumX by remember { mutableFloatStateOf(0f) }
     var dragAccumY by remember { mutableFloatStateOf(0f) }
     var dragBaseOffsetX by remember { mutableIntStateOf(0) }
@@ -121,7 +121,7 @@ fun ExpressiveScreenPreview(
                     onDrag = { change, dragAmount ->
                         change.consume()
                         val g = latestGeo ?: return@detectDragGestures
-                        val scale = activeScale
+                        val scale = activeScaleHolder[0]
                         if (scale <= 0f) return@detectDragGestures
 
                         dragAccumX += dragAmount.x
@@ -168,7 +168,7 @@ fun ExpressiveScreenPreview(
             val pH = physicalHeight.coerceAtLeast(1).toFloat()
 
             val scale = minOf(availW / pW, availH / pH)
-            activeScale = scale
+            activeScaleHolder[0] = scale
             val drawScreenW = pW * scale
             val drawScreenH = pH * scale
             val sLeft = (size.width - drawScreenW) / 2f

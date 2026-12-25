@@ -162,6 +162,7 @@ fun ExpressiveSliderNumberControl(
     var lastSnappedZero by remember { mutableStateOf(value == 0) }
 
     val safeMin = valueRange.first
+    val isLockedZero = valueRange.first == valueRange.last
     val safeMax = valueRange.last.coerceAtLeast(safeMin + 1)
     val clampedSliderVal = value.coerceIn(safeMin, safeMax).toFloat()
 
@@ -182,7 +183,7 @@ fun ExpressiveSliderNumberControl(
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 modifier = Modifier
                     .clip(CircleShape)
-                    .clickable {
+                    .clickable(enabled = !isLockedZero) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         showExactDialog = true
                     }
@@ -193,23 +194,26 @@ fun ExpressiveSliderNumberControl(
                 ) {
                     val prefix = if (allowNegative && value > 0) "+" else ""
                     Text(
-                        text = "$prefix$value $unit".trim(),
+                        text = if (isLockedZero) "已满边 (0 $unit)".trim() else "$prefix$value $unit".trim(),
                         style = TabularNumericStyle.copy(fontSize = 13.sp),
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = "精确输入",
-                        modifier = Modifier.size(13.dp),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f)
-                    )
+                    if (!isLockedZero) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "精确输入",
+                            modifier = Modifier.size(13.dp),
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f)
+                        )
+                    }
                 }
             }
         }
 
         Slider(
             value = clampedSliderVal,
+            enabled = !isLockedZero,
             onValueChange = { raw ->
                 var next = raw.roundToInt().coerceIn(safeMin, safeMax)
                 if (snapZeroThreshold > 0 && kotlin.math.abs(next) <= snapZeroThreshold) {
@@ -283,9 +287,24 @@ fun ExactNumberInputDialog(
                     isError = isError,
                     shape = RoundedCornerShape(16.dp),
                     label = { Text("$title ($minValue ~ $maxValue $unit)".trim()) },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = if (allowNegative) KeyboardType.Text else KeyboardType.Number
-                    ),
+                    trailingIcon = if (allowNegative) {
+                        {
+                            TextButton(
+                                onClick = {
+                                    val t = text.trim()
+                                    text = if (t.startsWith("-")) t.removePrefix("-")
+                                    else if (t.isEmpty() || t == "0") "-"
+                                    else "-$t"
+                                    isError = false
+                                }
+                            ) {
+                                Text("±", style = TabularNumericStyle.copy(fontSize = 16.sp))
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     textStyle = TabularNumericStyle.copy(fontSize = 18.sp),
                     modifier = Modifier.fillMaxWidth()
                 )

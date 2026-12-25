@@ -81,6 +81,7 @@ import com.smolawin.lsposed.config.PresetProfile
 import com.smolawin.lsposed.config.SizeSpecMode
 import com.smolawin.lsposed.config.WindowConfig
 import com.smolawin.lsposed.config.WindowMode
+import com.smolawin.lsposed.config.WindowSizeCalculator
 import com.smolawin.lsposed.ui.components.ExactNumberInputDialog
 import com.smolawin.lsposed.ui.components.ExpressiveConnectedSelector
 import com.smolawin.lsposed.ui.components.ExpressiveScreenPreview
@@ -123,8 +124,11 @@ fun MainScreen(
 
     val hasUnsavedChanges = config != savedConfig
     val maxScreenDim = maxOf(physicalWidth, physicalHeight).coerceAtLeast(WindowConfig.MIN_DIMENSION_PX + 100)
-    val maxOffsetX = (physicalWidth / 2).coerceAtLeast(100)
-    val maxOffsetY = (physicalHeight / 2).coerceAtLeast(100)
+    val liveGeo = remember(physicalWidth, physicalHeight, config) {
+        WindowSizeCalculator.calculate(physicalWidth, physicalHeight, config)
+    }
+    val maxOffsetX = if (liveGeo != null) ((physicalWidth - liveGeo.targetWidth) / 2).coerceAtLeast(0) else 0
+    val maxOffsetY = if (liveGeo != null) ((physicalHeight - liveGeo.targetHeight) / 2).coerceAtLeast(0) else 0
     val springIntSize = rememberExpressiveSpatialSpring<androidx.compose.ui.unit.IntSize>()
 
     Scaffold(
