@@ -2,6 +2,7 @@ package com.smolawin.lsposed.hook
 
 import com.smolawin.lsposed.BuildConfig
 import com.smolawin.lsposed.config.ConfigStore
+import com.smolawin.lsposed.config.DpiMode
 import de.robv.android.xposed.IXposedHookLoadPackage
 import de.robv.android.xposed.XC_MethodReplacement
 import de.robv.android.xposed.XposedHelpers
@@ -31,6 +32,7 @@ class MainHook : IXposedHookLoadPackage {
         }
 
         val configReader = ConfigStore.HookConfigReader(pkg)
+        val initialConfig = configReader.forceRefresh()
 
         // Install each subsystem independently so a ROM quirk in one never breaks the others
         runCatching { WindowResizeHooks(lpparam.classLoader, configReader).install() }
@@ -39,8 +41,12 @@ class MainHook : IXposedHookLoadPackage {
         runCatching { InputTouchHooks(lpparam.classLoader).install() }
             .onFailure { HookLogger.e("InputTouchHooks failed for $pkg", it) }
 
-        runCatching { DisplayMetricsHooks(lpparam.classLoader, configReader).install() }
-            .onFailure { HookLogger.e("DisplayMetricsHooks failed for $pkg", it) }
+        // Install DisplayMetrics/Resources hooks only when spoofing or custom DPI scaling is enabled,
+        // avoiding hot-path trampoline overhead on Resources.getDisplayMetrics() for normal users.
+        if (initialConfig.spoofDisplayMetrics || initialConfig.dpiMode != DpiMode.KEEP_ORIGINAL) {
+            runCatching { DisplayMetricsHooks(lpparam.classLoader, configReader).install() }
+                .onFailure { HookLogger.e("DisplayMetricsHooks failed for $pkg", it) }
+        }
     }
 
     companion object {

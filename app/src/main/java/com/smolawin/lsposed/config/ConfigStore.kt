@@ -3,7 +3,6 @@ package com.smolawin.lsposed.config
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
-import android.os.SystemClock
 import com.smolawin.lsposed.BuildConfig
 import de.robv.android.xposed.XSharedPreferences
 import org.json.JSONArray
@@ -191,9 +190,9 @@ object ConfigStore {
     }
 
     /**
-     * Zero-allocation hot-path config reader for hooked app processes.
-     * Caches the parsed [WindowConfig] in a @Volatile field and throttles filesystem
-     * hasFileChanged() checks; call [forceRefresh] on Activity.onResume for instant updates.
+     * Zero-allocation, lock-free hot-path config reader for hooked app processes.
+     * Caches the parsed [WindowConfig] in a @Volatile field with zero periodic disk I/O;
+     * call [forceRefresh] on process init and Activity.onResume for instant updates.
      */
     class HookConfigReader(
         private val targetPackage: String
@@ -203,48 +202,24 @@ object ConfigStore {
         @Volatile
         private var cachedConfig: WindowConfig? = null
 
-        @Volatile
-        private var lastCheckElapsedMs: Long = 0L
-
         private var lastGlobalRaw: String? = null
         private var lastOverridesRaw: String? = null
 
         fun getConfig(): WindowConfig {
-            val cached = cachedConfig
-            val now = SystemClock.uptimeMillis()
-            if (cached != null && (now - lastCheckElapsedMs) < RELOAD_THROTTLE_MS) {
-                return cached
-            }
-            return refreshInternal(force = cached == null, nowMs = now)
+            return cachedConfig ?: refreshInternal()
         }
 
         fun forceRefresh(): WindowConfig {
-            return refreshInternal(force = true, nowMs = SystemClock.uptimeMillis())
+            return refreshInternal()
         }
 
         @Synchronized
-        private fun refreshInternal(force: Boolean, nowMs: Long): WindowConfig {
+        private fun refreshInternal(): WindowConfig {
             val existing = cachedConfig
-            if (!force && existing != null && (nowMs - lastCheckElapsedMs) < RELOAD_THROTTLE_MS) {
-                return existing
-            }
-            lastCheckElapsedMs = nowMs
-
-            var fileChanged = force || existing == null
             try {
-                if (force || !xsp.file.canRead()) {
-                    xsp.reload()
-                    fileChanged = true
-                } else if (xsp.hasFileChanged()) {
-                    xsp.reload()
-                    fileChanged = true
-                }
+                xsp.reload()
             } catch (_: Throwable) {
                 if (existing != null) return existing
-            }
-
-            if (!fileChanged && existing != null) {
-                return existing
             }
 
             val globalRaw = xsp.getString(KEY_GLOBAL_CONFIG, null)
@@ -274,10 +249,6 @@ object ConfigStore {
             lastOverridesRaw = overridesRaw
             cachedConfig = resolved
             return resolved
-        }
-
-        companion object {
-            private const val RELOAD_THROTTLE_MS = 1500L
         }
     }
 }

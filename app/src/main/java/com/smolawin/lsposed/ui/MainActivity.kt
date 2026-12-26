@@ -2,7 +2,6 @@ package com.smolawin.lsposed.ui
 
 import android.content.Intent
 import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -103,7 +102,7 @@ class MainActivity : ComponentActivity() {
     private fun loadInstalledApps() {
         ioExecutor.execute {
             val pm = packageManager
-            val list = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+            val list = pm.getInstalledApplications(0)
                 .asSequence()
                 .filter { it.packageName != BuildConfig.APPLICATION_ID }
                 .map { info ->

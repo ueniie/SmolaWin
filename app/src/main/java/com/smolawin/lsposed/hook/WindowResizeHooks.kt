@@ -285,6 +285,7 @@ class WindowResizeHooks(
     private fun hookDecorPaddingGuard() {
         val paddingGuard = object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
+                if (!ManagedWindowRegistry.hasAnyPaddingLockedViews()) return
                 if (internalPaddingUpdate.get() == true) return
                 val view = param.thisObject as? View ?: return
                 val state = ManagedWindowRegistry.getPaddingLockedState(view) ?: return
@@ -319,6 +320,7 @@ class WindowResizeHooks(
             Int::class.javaPrimitiveType,
             object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
+                    if (!ManagedWindowRegistry.hasAnyPaddingLockedViews()) return
                     if (internalPaddingUpdate.get() == true) return
                     val view = param.thisObject as? View ?: return
                     val state = ManagedWindowRegistry.getPaddingLockedState(view) ?: return

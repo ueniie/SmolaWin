@@ -6,6 +6,7 @@ import android.view.MotionEvent
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
+import java.lang.ref.WeakReference
 import java.lang.reflect.Field
 
 /**
@@ -22,10 +23,19 @@ import java.lang.reflect.Field
 class InputTouchHooks(
     private val classLoader: ClassLoader
 ) {
+    private class ReceiverStateSlot(
+        val receiverRef: WeakReference<Any>,
+        val state: ManagedWindowState,
+        val generation: Int
+    )
+
     private val pendingDropEvent = ThreadLocal<InputEvent?>()
     private val tempBounds = object : ThreadLocal<RectF>() {
         override fun initialValue(): RectF = RectF()
     }
+
+    @Volatile
+    private var cachedSlot: ReceiverStateSlot? = null
 
     @Volatile
     private var outerViewRootField: Field? = null
@@ -43,16 +53,17 @@ class InputTouchHooks(
 
         XposedBridge.hookAllMethods(receiverClass, "dispatchInputEvent", object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
+                // Fast-skip KeyEvent and non-MotionEvent inputs before any reflection or lookup.
+                val args = param.args
+                val eventArgIndex = findMotionEventArgIndex(args)
+                if (eventArgIndex < 0) return
+
                 val receiver = param.thisObject ?: return
-                val viewRootImpl = resolveOwningViewRoot(receiver) ?: return
-                val state = ManagedWindowRegistry.getByViewRoot(viewRootImpl) ?: return
+                val state = resolveManagedState(receiver) ?: return
 
                 if (!state.config.enabled || !state.config.blockBorderTouch) return
 
-                val eventArgIndex = findInputEventArgIndex(param.args)
-                if (eventArgIndex < 0) return
-
-                val motionEvent = param.args[eventArgIndex] as? MotionEvent ?: return
+                val motionEvent = args[eventArgIndex] as MotionEvent
                 val bounds = tempBounds.get() ?: RectF()
                 if (!state.computeActiveTouchBounds(bounds)) return
 
@@ -64,7 +75,7 @@ class InputTouchHooks(
                     }
 
                     is TouchBorderFilter.Result.Replace -> {
-                        param.args[eventArgIndex] = result.newEvent
+                        args[eventArgIndex] = result.newEvent
                         try {
                             motionEvent.recycle()
                         } catch (_: Throwable) {
@@ -106,11 +117,37 @@ class InputTouchHooks(
         }
     }
 
-    private fun findInputEventArgIndex(args: Array<Any?>): Int {
+    private fun findMotionEventArgIndex(args: Array<Any?>): Int {
+        // Fast path: standard AOSP dispatchInputEvent(int seq, InputEvent event)
+        if (args.size >= 2 && args[1] is MotionEvent) return 1
         for (i in args.indices) {
-            if (args[i] is InputEvent) return i
+            if (args[i] is MotionEvent) return i
         }
         return -1
+    }
+
+    private fun resolveManagedState(receiver: Any): ManagedWindowState? {
+        val gen = ManagedWindowRegistry.generation()
+        val slot = cachedSlot
+        if (slot != null && slot.generation == gen && slot.receiverRef.get() === receiver) {
+            return slot.state
+        }
+
+        val viewRootImpl = resolveOwningViewRoot(receiver) ?: return null
+        // Capture generation BEFORE registry lookup so a concurrent unregister() can never
+        // be tagged with the newer generation and leave a stale state cached.
+        val genBeforeLookup = ManagedWindowRegistry.generation()
+        val state = ManagedWindowRegistry.getByViewRoot(viewRootImpl)
+        if (state != null) {
+            if (ManagedWindowRegistry.generation() == genBeforeLookup) {
+                cachedSlot = ReceiverStateSlot(WeakReference(receiver), state, genBeforeLookup)
+            }
+            return state
+        }
+        if (slot != null && (slot.generation != genBeforeLookup || slot.receiverRef.get() === receiver || slot.receiverRef.get() == null)) {
+            cachedSlot = null
+        }
+        return null
     }
 
     private fun resolveOwningViewRoot(receiver: Any): Any? {

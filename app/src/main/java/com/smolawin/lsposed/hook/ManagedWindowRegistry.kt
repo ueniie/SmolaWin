@@ -67,6 +67,16 @@ object ManagedWindowRegistry {
     private val byViewRoot = WeakHashMap<Any, ManagedWindowState>()
     private val paddingLockedDecorViews = WeakHashMap<View, ManagedWindowState>()
 
+    @Volatile
+    private var hasPaddingLockedViews: Boolean = false
+
+    @Volatile
+    private var registryGeneration: Int = 0
+
+    fun hasAnyPaddingLockedViews(): Boolean = hasPaddingLockedViews
+
+    fun generation(): Int = registryGeneration
+
     @Synchronized
     fun register(
         viewRootImpl: Any,
@@ -84,6 +94,7 @@ object ManagedWindowRegistry {
         } else {
             ManagedWindowState(decorView, config, geometry, isDialogWindow).also {
                 byViewRoot[viewRootImpl] = it
+                registryGeneration++
             }
         }
 
@@ -92,22 +103,39 @@ object ManagedWindowRegistry {
         } else {
             paddingLockedDecorViews.remove(decorView)
         }
+        hasPaddingLockedViews = paddingLockedDecorViews.isNotEmpty()
         return state
     }
 
     @Synchronized
     fun unregister(viewRootImpl: Any, decorView: View?) {
-        byViewRoot.remove(viewRootImpl)?.touchFilter?.reset()
+        val removed = byViewRoot.remove(viewRootImpl)
+        if (removed != null) {
+            removed.touchFilter.reset()
+            registryGeneration++
+        }
         if (decorView != null) {
             paddingLockedDecorViews.remove(decorView)
         }
+        hasPaddingLockedViews = paddingLockedDecorViews.isNotEmpty()
     }
 
     @Synchronized
     fun getByViewRoot(viewRootImpl: Any): ManagedWindowState? = byViewRoot[viewRootImpl]
 
+    fun getPaddingLockedState(view: View): ManagedWindowState? {
+        if (!hasPaddingLockedViews) return null
+        return getPaddingLockedStateLocked(view)
+    }
+
     @Synchronized
-    fun getPaddingLockedState(view: View): ManagedWindowState? = paddingLockedDecorViews[view]
+    private fun getPaddingLockedStateLocked(view: View): ManagedWindowState? {
+        val state = paddingLockedDecorViews[view]
+        if (paddingLockedDecorViews.isEmpty()) {
+            hasPaddingLockedViews = false
+        }
+        return state
+    }
 
     @Synchronized
     fun resetTouchFilterForDecorView(decorView: View?) {

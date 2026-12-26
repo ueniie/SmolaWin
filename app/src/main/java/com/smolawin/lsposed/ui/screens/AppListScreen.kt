@@ -73,6 +73,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -112,6 +113,18 @@ data class InstalledAppItem(
     val isSystem: Boolean
 )
 
+/**
+ * Saves an optional [WindowConfig] draft to JSON ONLY when Compose persists state
+ * (e.g. rotation / background), keeping live slider & preview dragging completely JSON-free.
+ */
+private val NullableWindowConfigSaver: Saver<WindowConfig?, String> = Saver(
+    save = { cfg -> cfg?.toJson()?.toString() ?: "" },
+    restore = { raw ->
+        if (raw.isEmpty()) null
+        else runCatching { WindowConfig.fromJson(JSONObject(raw)).copy(enabled = true) }.getOrNull()
+    }
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppListScreen(
@@ -137,7 +150,9 @@ fun AppListScreen(
     var showSystem by rememberSaveable { mutableStateOf(false) }
     var onlyCustom by rememberSaveable { mutableStateOf(false) }
     var editingPkg by rememberSaveable { mutableStateOf<String?>(null) }
-    var editingDraftJson by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingDraft by rememberSaveable(stateSaver = NullableWindowConfigSaver) {
+        mutableStateOf<WindowConfig?>(null)
+    }
     val editingApp = remember(apps, editingPkg) {
         val pkg = editingPkg ?: return@remember null
         apps.firstOrNull { it.packageName == pkg }
@@ -304,7 +319,7 @@ fun AppListScreen(
                             iconCache = iconCache,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                editingDraftJson = null
+                                editingDraft = null
                                 editingPkg = item.packageName
                             }
                         )
@@ -319,11 +334,7 @@ fun AppListScreen(
     editingApp?.let { app ->
         val existing = overrides[app.packageName]
         val baseConfig = (existing ?: globalConfig).copy(enabled = true)
-        val draftConfig = remember(editingDraftJson, baseConfig) {
-            editingDraftJson?.let { raw ->
-                runCatching { WindowConfig.fromJson(JSONObject(raw), baseConfig).copy(enabled = true) }.getOrNull()
-            } ?: baseConfig
-        }
+        val draftConfig = editingDraft ?: baseConfig
         PerAppConfigBottomSheet(
             app = app,
             cfg = draftConfig,
@@ -331,23 +342,23 @@ fun AppListScreen(
             physicalWidth = physicalWidth,
             physicalHeight = physicalHeight,
             onConfigChange = { next ->
-                editingDraftJson = next.copy(enabled = true).toJson().toString()
+                editingDraft = next.copy(enabled = true)
             },
             onDismiss = {
                 editingPkg = null
-                editingDraftJson = null
+                editingDraft = null
             },
             onOpenSystemSettings = { onOpenAppSettings(app.packageName) },
             onResetToGlobal = {
                 onRemoveOverride(app.packageName)
                 editingPkg = null
-                editingDraftJson = null
+                editingDraft = null
                 scope.launch { snackbarHostState.showSnackbar("已恢复跟随全局：${app.appName}") }
             },
             onSave = { updated ->
                 onSaveOverride(app.packageName, updated.copy(enabled = true))
                 editingPkg = null
-                editingDraftJson = null
+                editingDraft = null
                 scope.launch { snackbarHostState.showSnackbar("已保存 ${app.appName}，重启应用生效") }
             }
         )
