@@ -1,145 +1,124 @@
 package com.smolawin.lsposed.ui
 
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
-import android.widget.Toast
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.smolawin.lsposed.R
+import com.smolawin.lsposed.BuildConfig
 import com.smolawin.lsposed.config.ConfigStore
-import com.smolawin.lsposed.config.PresetProfile
 import com.smolawin.lsposed.config.WindowConfig
 import com.smolawin.lsposed.hook.DisplayHelper
 import com.smolawin.lsposed.hook.ModuleStatus
-import com.smolawin.lsposed.ui.screens.MainScreen
+import com.smolawin.lsposed.ui.screens.AppListScreen
+import com.smolawin.lsposed.ui.screens.InstalledAppItem
 import com.smolawin.lsposed.ui.theme.SmolaWinTheme
-import org.json.JSONObject
-import java.util.UUID
+import java.util.concurrent.Executors
 
+/**
+ * Home screen: per-app window configuration list, with top-right entry to [GlobalConfigActivity].
+ */
 class MainActivity : ComponentActivity() {
 
     private lateinit var prefsHandle: ConfigStore.PrefsHandle
-    private var currentConfig by mutableStateOf(WindowConfig())
-    private var savedConfig by mutableStateOf(WindowConfig())
-    private var profiles by mutableStateOf<List<PresetProfile>>(emptyList())
+    private val ioExecutor = Executors.newSingleThreadExecutor()
 
-    private val exportLauncher = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri == null) return@registerForActivityResult
-        val ok = runCatching {
-            val json = ConfigStore.exportAllToJson(prefsHandle.prefs)
-            contentResolver.openOutputStream(uri)?.use { os ->
-                os.write(json.toByteArray(Charsets.UTF_8))
-            } != null
-        }.getOrDefault(false)
-        Toast.makeText(
-            this,
-            if (ok) R.string.toast_export_ok else R.string.toast_export_fail,
-            Toast.LENGTH_SHORT
-        ).show()
-    }
-
-    private val importLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) return@registerForActivityResult
-        val ok = runCatching {
-            val text = contentResolver.openInputStream(uri)?.use { ins ->
-                ins.bufferedReader(Charsets.UTF_8).readText()
-            } ?: return@runCatching false
-            ConfigStore.importAllFromJson(prefsHandle.prefs, text)
-        }.getOrDefault(false)
-        if (ok) {
-            val loaded = ConfigStore.loadGlobalConfig(prefsHandle.prefs)
-            currentConfig = loaded
-            savedConfig = loaded
-            profiles = ConfigStore.loadAllProfiles(prefsHandle.prefs)
-            Toast.makeText(this, R.string.toast_import_ok, Toast.LENGTH_SHORT).show()
-        } else {
-            Toast.makeText(this, R.string.toast_import_fail, Toast.LENGTH_SHORT).show()
-        }
-    }
+    private var installedApps by mutableStateOf<List<InstalledAppItem>>(emptyList())
+    private var isLoading by mutableStateOf(true)
+    private var overrides by mutableStateOf<Map<String, WindowConfig>>(emptyMap())
+    private var globalConfig by mutableStateOf(WindowConfig())
+    private var isModuleActive by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
         val (physW, physH) = DisplayHelper.getRealDisplaySize(this)
-        val systemDpi = resources.displayMetrics.densityDpi
-
         prefsHandle = ConfigStore.openModulePrefs(this)
-        val persistedCfg = ConfigStore.loadGlobalConfig(prefsHandle.prefs)
-        val restoredDraft = savedInstanceState?.getString(KEY_DRAFT_CONFIG)?.let { raw ->
-            runCatching { WindowConfig.fromJson(JSONObject(raw)) }.getOrNull()
-        }
-        currentConfig = restoredDraft ?: persistedCfg
-        savedConfig = persistedCfg
-        profiles = ConfigStore.loadAllProfiles(prefsHandle.prefs)
-
-        val isActive = ModuleStatus.isModuleActive() && prefsHandle.isWorldReadable
+        refreshPersistedState()
+        loadInstalledApps()
 
         setContent {
             SmolaWinTheme {
-                MainScreen(
-                    isModuleActive = isActive,
+                AppListScreen(
+                    isModuleActive = isModuleActive,
+                    apps = installedApps,
+                    isLoading = isLoading,
+                    overrides = overrides,
+                    globalConfig = globalConfig,
                     physicalWidth = physW,
                     physicalHeight = physH,
-                    systemDpi = systemDpi,
-                    config = currentConfig,
-                    savedConfig = savedConfig,
-                    profiles = profiles,
-                    onConfigChange = { currentConfig = it },
-                    onSaveConfig = { cfg ->
-                        ConfigStore.saveGlobalConfig(prefsHandle.prefs, cfg)
-                        savedConfig = cfg
+                    onOpenGlobalConfig = {
+                        startActivity(Intent(this, GlobalConfigActivity::class.java))
                     },
-                    onSaveProfile = { name, cfg ->
-                        val profile = PresetProfile(
-                            id = "user_${UUID.randomUUID()}",
-                            name = name,
-                            config = cfg,
-                            builtIn = false
-                        )
-                        ConfigStore.saveUserProfile(prefsHandle.prefs, profile)
-                        profiles = ConfigStore.loadAllProfiles(prefsHandle.prefs)
+                    onSaveOverride = { pkg, cfg ->
+                        val activeCfg = cfg.copy(enabled = true)
+                        ConfigStore.saveAppOverride(prefsHandle.prefs, pkg, activeCfg)
+                        overrides = overrides + (pkg to activeCfg)
                     },
-                    onDeleteProfile = { id ->
-                        ConfigStore.deleteUserProfile(prefsHandle.prefs, id)
-                        profiles = ConfigStore.loadAllProfiles(prefsHandle.prefs)
+                    onRemoveOverride = { pkg ->
+                        ConfigStore.removeAppOverride(prefsHandle.prefs, pkg)
+                        overrides = overrides - pkg
                     },
-                    onOpenPerApp = {
-                        startActivity(Intent(this, AppListActivity::class.java))
-                    },
-                    onLaunchTouchTest = { cfg ->
-                        startActivity(
-                            Intent(this, TouchTestActivity::class.java).apply {
-                                putExtra(TouchTestActivity.EXTRA_CONFIG_JSON, cfg.toJson().toString())
-                            }
-                        )
-                    },
-                    onExportBackup = {
-                        exportLauncher.launch("smolawin_backup.json")
-                    },
-                    onImportBackup = {
-                        importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    onOpenAppSettings = { pkg ->
+                        runCatching {
+                            startActivity(
+                                Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", pkg, null)
+                                )
+                            )
+                        }
                     }
                 )
             }
         }
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putString(KEY_DRAFT_CONFIG, currentConfig.toJson().toString())
+    override fun onResume() {
+        super.onResume()
+        if (::prefsHandle.isInitialized) {
+            refreshPersistedState()
+        }
     }
 
-    companion object {
-        private const val KEY_DRAFT_CONFIG = "draft_config_json"
+    override fun onDestroy() {
+        super.onDestroy()
+        ioExecutor.shutdownNow()
+    }
+
+    private fun refreshPersistedState() {
+        overrides = ConfigStore.loadAllAppOverrides(prefsHandle.prefs).toMap()
+        globalConfig = ConfigStore.loadGlobalConfig(prefsHandle.prefs)
+        isModuleActive = ModuleStatus.isModuleActive() && prefsHandle.isWorldReadable
+    }
+
+    private fun loadInstalledApps() {
+        ioExecutor.execute {
+            val pm = packageManager
+            val list = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+                .asSequence()
+                .filter { it.packageName != BuildConfig.APPLICATION_ID }
+                .map { info ->
+                    val label = runCatching { pm.getApplicationLabel(info).toString() }
+                        .getOrDefault(info.packageName)
+                    val isSys = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                    InstalledAppItem(label, info.packageName, isSys)
+                }
+                .toList()
+
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                installedApps = list
+                isLoading = false
+            }
+        }
     }
 }

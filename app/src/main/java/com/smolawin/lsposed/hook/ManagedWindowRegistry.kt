@@ -58,10 +58,8 @@ class ManagedWindowState(
         val height = bottom - top
         if (width <= 0f || height <= 0f) return false
 
-        val maxMargin = minOf(width, height) / 4f
-        val margin = cfg.deadzoneMarginPx.toFloat().coerceIn(0f, maxMargin)
-        out.set(left + margin, top + margin, right - margin, bottom - margin)
-        return out.width() > 0f && out.height() > 0f
+        out.set(left, top, right, bottom)
+        return true
     }
 }
 

@@ -42,47 +42,6 @@ data class PresetProfile(
                     blockBorderTouch = true
                 ),
                 builtIn = true
-            ),
-            PresetProfile(
-                id = "builtin_rhythm_narrow",
-                name = "音游窄屏 (80%×88%)",
-                config = WindowConfig(
-                    sizeMode = SizeSpecMode.PERCENTAGE,
-                    widthPercent = 80,
-                    heightPercent = 88,
-                    autoSwapOrientation = true,
-                    immersiveMode = true,
-                    blockBorderTouch = true
-                ),
-                builtIn = true
-            ),
-            PresetProfile(
-                id = "builtin_tablet_4_3",
-                name = "平板 4:3 (85%)",
-                config = WindowConfig(
-                    sizeMode = SizeSpecMode.ASPECT_SCALE,
-                    aspectW = 4,
-                    aspectH = 3,
-                    aspectScalePercent = 85,
-                    autoSwapOrientation = true,
-                    immersiveMode = true,
-                    blockBorderTouch = true
-                ),
-                builtIn = true
-            ),
-            PresetProfile(
-                id = "builtin_compact_ui",
-                name = "微缩等比 (75%+缩放DPI)",
-                config = WindowConfig(
-                    sizeMode = SizeSpecMode.PERCENTAGE,
-                    widthPercent = 75,
-                    heightPercent = 75,
-                    autoSwapOrientation = true,
-                    dpiMode = DpiMode.AUTO_SCALE,
-                    immersiveMode = false,
-                    blockBorderTouch = true
-                ),
-                builtIn = true
             )
         )
     }

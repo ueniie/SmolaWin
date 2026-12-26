@@ -44,10 +44,11 @@
         </activity>
 
         <activity
-            android:name=".ui.AppListActivity"
+            android:name=".ui.GlobalConfigActivity"
             android:exported="false"
-            android:label="@string/per_app_title"
-            android:parentActivityName=".ui.MainActivity" />
+            android:label="@string/global_config_title"
+            android:parentActivityName=".ui.MainActivity"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".ui.TouchTestActivity"

@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">SmolaWin</string>
     <string name="xposed_description">自定义被勾选应用的打开宽高，四周纯黑边零延迟防误触且不影响应用内多指触控</string>
-    <string name="per_app_title">按应用单独配置</string>
+    <string name="global_config_title">全局配置</string>
     <string name="touch_test_title">黑边防误触实机测试</string>
     <string name="toast_export_ok">配置已导出</string>
     <string name="toast_export_fail">导出配置失败</string>

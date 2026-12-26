@@ -58,7 +58,7 @@ object ConfigStore {
             while (keys.hasNext()) {
                 val pkg = keys.next()
                 val obj = root.optJSONObject(pkg) ?: continue
-                result[pkg] = WindowConfig.fromJson(obj, globalFallback)
+                result[pkg] = WindowConfig.fromJson(obj, globalFallback).copy(enabled = true)
             }
         } catch (_: Throwable) {
             // Ignore malformed JSON
@@ -68,7 +68,7 @@ object ConfigStore {
 
     fun saveAppOverride(prefs: SharedPreferences, packageName: String, config: WindowConfig) {
         val all = loadAllAppOverrides(prefs)
-        all[packageName] = config
+        all[packageName] = config.copy(enabled = true)
         writeOverrides(prefs, all)
     }
 
@@ -148,7 +148,7 @@ object ConfigStore {
                 while (keys.hasNext()) {
                     val pkg = keys.next()
                     val obj = overridesObj.optJSONObject(pkg) ?: continue
-                    overridesMap[pkg] = WindowConfig.fromJson(obj, globalCfg)
+                    overridesMap[pkg] = WindowConfig.fromJson(obj, globalCfg).copy(enabled = true)
                 }
             }
 
@@ -264,7 +264,7 @@ object ConfigStore {
                 runCatching {
                     val root = JSONObject(overridesRaw)
                     val appObj = root.optJSONObject(targetPackage)
-                    if (appObj != null) WindowConfig.fromJson(appObj, globalCfg) else globalCfg
+                    if (appObj != null) WindowConfig.fromJson(appObj, globalCfg).copy(enabled = true) else globalCfg
                 }.getOrDefault(globalCfg)
             } else {
                 globalCfg

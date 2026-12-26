@@ -166,7 +166,6 @@ fun ExpressiveScreenPreview(
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val primaryContainer = MaterialTheme.colorScheme.primaryContainer
-    val tertiaryColor = MaterialTheme.colorScheme.tertiary
     val outlineColor = MaterialTheme.colorScheme.outline
 
     Column(
@@ -456,22 +455,6 @@ fun ExpressiveScreenPreview(
                         strokeWidth = 2.5.dp.toPx()
                     )
                 }
-
-                // Inner deadzone guide if configured
-                if (config.deadzoneMarginPx > 0) {
-                    val dm = (config.deadzoneMarginPx * m.scale).coerceAtMost(minOf(m.winWidth, m.winHeight) / 4f)
-                    if (dm >= 1f) {
-                        drawRect(
-                            color = tertiaryColor,
-                            topLeft = Offset(m.winLeft + dm, m.winTop + dm),
-                            size = Size((m.winWidth - dm * 2).coerceAtLeast(1f), (m.winHeight - dm * 2).coerceAtLeast(1f)),
-                            style = Stroke(
-                                width = 1.5.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f))
-                            )
-                        )
-                    }
-                }
             }
         }
 
@@ -493,23 +476,25 @@ fun ExpressiveScreenPreview(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                     )
                 }
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
-                ) {
-                    val caption = when {
-                        !config.enabled -> "已停用缩放"
-                        isDragging -> "偏移 (${geometry.offsetX}, ${geometry.offsetY})"
-                        geometry.offsetX != 0 || geometry.offsetY != 0 -> "偏移 (${geometry.offsetX}, ${geometry.offsetY})"
-                        config.blockBorderTouch -> "仅蓝框内可拖动/双击居中"
-                        else -> "未开启黑边防误触"
+                val caption = when {
+                    !config.enabled -> "已停用缩放"
+                    isDragging || geometry.offsetX != 0 || geometry.offsetY != 0 ->
+                        "偏移 (${geometry.offsetX}, ${geometry.offsetY})"
+                    !config.blockBorderTouch -> "未开启黑边防误触"
+                    else -> null
+                }
+                if (caption != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        Text(
+                            text = caption,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
                     }
-                    Text(
-                        text = caption,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
                 }
             }
         }

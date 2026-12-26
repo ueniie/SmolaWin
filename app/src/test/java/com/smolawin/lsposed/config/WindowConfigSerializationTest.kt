@@ -25,7 +25,6 @@ class WindowConfigSerializationTest {
             mode = WindowMode.DECOR_PADDING,
             immersiveMode = false,
             blockBorderTouch = true,
-            deadzoneMarginPx = 12,
             dpiMode = DpiMode.AUTO_SCALE,
             customDpi = 380,
             spoofDisplayMetrics = true,
@@ -40,7 +39,7 @@ class WindowConfigSerializationTest {
 
     @Test
     fun loadsLegacyV1ConfigWithSafeDefaults() {
-        val legacyJson = JSONObject("""{"enabled":true,"widthPx":1440,"heightPx":900,"mode":0}""")
+        val legacyJson = JSONObject("""{"enabled":true,"widthPx":1440,"heightPx":900,"mode":0,"deadzoneMarginPx":24}""")
         val restored = WindowConfig.fromJson(legacyJson)
 
         assertEquals(SizeSpecMode.EXACT_PX, restored.sizeMode)
@@ -50,6 +49,7 @@ class WindowConfigSerializationTest {
         assertEquals(true, restored.blockBorderTouch)
         assertEquals(true, restored.constrainFullscreenDialogs)
         assertEquals(true, restored.pauseInMultiWindow)
+        assertEquals(1, PresetProfile.BUILT_IN_PROFILES.size)
     }
 
     @Test

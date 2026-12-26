@@ -47,7 +47,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -171,12 +170,9 @@ private fun TouchTestScreen(
         }
     }
 
-    val filterBounds = remember(geometry, config.deadzoneMarginPx) {
+    val filterBounds = remember(geometry) {
         val g = geometry ?: return@remember RectF()
-        val w = g.targetWidth.toFloat()
-        val h = g.targetHeight.toFloat()
-        val margin = config.deadzoneMarginPx.toFloat().coerceIn(0f, minOf(w, h) / 4f)
-        RectF(g.left + margin, g.top + margin, g.right - margin, g.bottom - margin)
+        RectF(g.left.toFloat(), g.top.toFloat(), g.right.toFloat(), g.bottom.toFloat())
     }
 
     val touchFilter = remember { TouchBorderFilter() }
@@ -190,7 +186,6 @@ private fun TouchTestScreen(
     var pulseAnimRunning by remember { mutableStateOf(false) }
 
     val primaryColor = MaterialTheme.colorScheme.primary
-    val tertiaryColor = MaterialTheme.colorScheme.tertiary
     val fingerColors = remember {
         listOf(
             Color(0xFF34D399),
@@ -376,19 +371,6 @@ private fun TouchTestScreen(
                 size = Size(aWidth, aHeight),
                 style = Stroke(width = 4f)
             )
-
-            // Optional inner deadzone guide
-            if (config.deadzoneMarginPx > 0) {
-                drawRect(
-                    color = tertiaryColor,
-                    topLeft = Offset(filterBounds.left, filterBounds.top),
-                    size = Size(filterBounds.width(), filterBounds.height()),
-                    style = Stroke(
-                        width = 2.5f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))
-                    )
-                )
-            }
 
             // Active finger trails and numbered badges
             for (finger in activeFingers.values) {

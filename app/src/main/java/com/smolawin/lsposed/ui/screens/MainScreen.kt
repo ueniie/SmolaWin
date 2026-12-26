@@ -28,8 +28,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CenterFocusStrong
@@ -107,7 +107,7 @@ fun MainScreen(
     onSaveConfig: (WindowConfig) -> Unit,
     onSaveProfile: (name: String, config: WindowConfig) -> Unit,
     onDeleteProfile: (profileId: String) -> Unit,
-    onOpenPerApp: () -> Unit,
+    onBack: () -> Unit,
     onLaunchTouchTest: (WindowConfig) -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit
@@ -140,36 +140,28 @@ fun MainScreen(
         topBar = {
             LargeTopAppBar(
                 title = {
-                    Column {
-                        Text(
-                            text = "SmolaWin",
-                            style = MaterialTheme.typography.headlineLarge
+                    Text(
+                        text = "全局配置",
+                        style = MaterialTheme.typography.headlineLarge
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "返回"
                         )
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showBackupDialog = true }) {
+                    IconButton(
+                        onClick = { showBackupDialog = true },
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.ImportExport,
                             contentDescription = "备份与恢复"
                         )
-                    }
-                    FilledTonalButton(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onOpenPerApp()
-                        },
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        modifier = Modifier.padding(end = 12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Apps,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("应用配置", style = MaterialTheme.typography.labelLarge)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -229,7 +221,7 @@ fun MainScreen(
             item(key = "preview") {
                 ExpressiveSectionCard(
                     title = "交互式黑边预览",
-                    subtitle = "仅在蓝框内拖动微调位置（居中磁吸），双击蓝框归零居中"
+                    subtitle = "拖动蓝框微调位置，双击居中"
                 ) {
                     ExpressiveScreenPreview(
                         physicalWidth = physicalWidth,
@@ -318,8 +310,7 @@ fun MainScreen(
             // 4. Size & Position Configuration
             item(key = "size") {
                 ExpressiveSectionCard(
-                    title = "全局默认尺寸与位置",
-                    subtitle = "滑动微调，点击数值胶囊可精确输入"
+                    title = "全局默认尺寸与位置"
                 ) {
                     ExpressiveConnectedSelector(
                         options = listOf("精确像素", "屏幕百分比", "比例+缩放"),
@@ -507,14 +498,6 @@ fun MainScreen(
                         snapZeroThreshold = 12,
                         onValueChange = { onConfigChange(config.copy(offsetYPx = it)) }
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    ExpressiveSliderNumberControl(
-                        label = "边缘额外防误触内缩",
-                        value = config.deadzoneMarginPx,
-                        valueRange = 0..160,
-                        unit = "px",
-                        onValueChange = { onConfigChange(config.copy(deadzoneMarginPx = it)) }
-                    )
                 }
             }
 
@@ -544,9 +527,9 @@ fun MainScreen(
                     ) {
                         Text(
                             text = if (config.mode == WindowMode.WINDOW_LAYOUT) {
-                                "直接调整主窗口大小并用纯黑遮罩填充四周，兼容普通应用、Unity、SurfaceView 及 NativeActivity。"
+                                "通过调整 WindowManager.LayoutParams 约束主窗口尺寸与位置，并以纯黑背景遮罩填充四周区域，适用于标准视图、SurfaceView、Unity 及 NativeActivity 等绝大多数应用。"
                             } else {
-                                "保持全屏纯黑 DecorView 并锁定内边距，智能透传软键盘高度，可保住厂商全屏高触控采样率且无小窗圆角。"
+                                "维持全屏纯黑 DecorView 并锁定内容区内边距，同时透传超出底部黑边范围的输入法（IME）高度；适用于需保持系统全屏渲染管线、维持高触控采样率或规避窗口圆角裁切的兼容场景。"
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -641,20 +624,6 @@ fun MainScreen(
                         icon = Icons.Rounded.BugReport,
                         checked = config.debugLogging,
                         onCheckedChange = { onConfigChange(config.copy(debugLogging = it)) }
-                    )
-                }
-            }
-
-            // 6. Quick Usage Guide
-            item(key = "usage") {
-                ExpressiveSectionCard(title = "使用步骤") {
-                    Text(
-                        text = "1. 在 LSPosed 管理器中启用 SmolaWin 并勾选目标应用（无需勾选系统框架）。\n" +
-                            "2. 调节宽高与偏移，可点「实机黑边触控测试」立刻验证手掌压黑边效果。\n" +
-                            "3. 点右下角「保存更改」，重启或切回目标应用即可生效。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 22.sp
                     )
                 }
             }

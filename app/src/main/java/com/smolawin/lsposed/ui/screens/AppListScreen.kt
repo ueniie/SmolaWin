@@ -33,18 +33,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DoNotTouch
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.ScreenshotMonitor
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Splitscreen
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -115,13 +115,14 @@ data class InstalledAppItem(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppListScreen(
+    isModuleActive: Boolean,
     apps: List<InstalledAppItem>,
     isLoading: Boolean,
     overrides: Map<String, WindowConfig>,
     globalConfig: WindowConfig,
     physicalWidth: Int,
     physicalHeight: Int,
-    onBack: () -> Unit,
+    onOpenGlobalConfig: () -> Unit,
     onSaveOverride: (packageName: String, config: WindowConfig) -> Unit,
     onRemoveOverride: (packageName: String) -> Unit,
     onOpenAppSettings: (packageName: String) -> Unit
@@ -136,6 +137,7 @@ fun AppListScreen(
     var showSystem by rememberSaveable { mutableStateOf(false) }
     var onlyCustom by rememberSaveable { mutableStateOf(false) }
     var editingPkg by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingDraftJson by rememberSaveable { mutableStateOf<String?>(null) }
     val editingApp = remember(apps, editingPkg) {
         val pkg = editingPkg ?: return@remember null
         apps.firstOrNull { it.packageName == pkg }
@@ -174,10 +176,24 @@ fun AppListScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             LargeTopAppBar(
-                title = { Text("按应用单独配置", style = MaterialTheme.typography.headlineLarge) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回")
+                title = { Text("SmolaWin", style = MaterialTheme.typography.headlineLarge) },
+                actions = {
+                    FilledTonalButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onOpenGlobalConfig()
+                        },
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(end = 12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("全局配置", style = MaterialTheme.typography.labelLarge)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -193,6 +209,33 @@ fun AppListScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            if (!isModuleActive) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "模块未激活或配置不可共享，请在 LSPosed 中启用并勾选目标应用",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+            }
             // Pill Search Field + Filter Chips
             OutlinedTextField(
                 value = query,
@@ -261,6 +304,7 @@ fun AppListScreen(
                             iconCache = iconCache,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                editingDraftJson = null
                                 editingPkg = item.packageName
                             }
                         )
@@ -274,22 +318,36 @@ fun AppListScreen(
     // Per-App Expressive ModalBottomSheet
     editingApp?.let { app ->
         val existing = overrides[app.packageName]
+        val baseConfig = (existing ?: globalConfig).copy(enabled = true)
+        val draftConfig = remember(editingDraftJson, baseConfig) {
+            editingDraftJson?.let { raw ->
+                runCatching { WindowConfig.fromJson(JSONObject(raw), baseConfig).copy(enabled = true) }.getOrNull()
+            } ?: baseConfig
+        }
         PerAppConfigBottomSheet(
             app = app,
-            initialConfig = existing ?: globalConfig,
+            cfg = draftConfig,
             hasExistingOverride = existing != null,
             physicalWidth = physicalWidth,
             physicalHeight = physicalHeight,
-            onDismiss = { editingPkg = null },
+            onConfigChange = { next ->
+                editingDraftJson = next.copy(enabled = true).toJson().toString()
+            },
+            onDismiss = {
+                editingPkg = null
+                editingDraftJson = null
+            },
             onOpenSystemSettings = { onOpenAppSettings(app.packageName) },
             onResetToGlobal = {
                 onRemoveOverride(app.packageName)
                 editingPkg = null
+                editingDraftJson = null
                 scope.launch { snackbarHostState.showSnackbar("已恢复跟随全局：${app.appName}") }
             },
             onSave = { updated ->
-                onSaveOverride(app.packageName, updated)
+                onSaveOverride(app.packageName, updated.copy(enabled = true))
                 editingPkg = null
+                editingDraftJson = null
                 scope.launch { snackbarHostState.showSnackbar("已保存 ${app.appName}，重启应用生效") }
             }
         )
@@ -382,18 +440,14 @@ private fun AppOverrideRowCard(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            val (badgeBg, badgeFg, badgeText) = when {
-                override == null -> Triple(
+            val (badgeBg, badgeFg, badgeText) = if (override == null) {
+                Triple(
                     MaterialTheme.colorScheme.surfaceContainerHighest,
                     MaterialTheme.colorScheme.onSurfaceVariant,
                     "跟随全局"
                 )
-                !override.enabled -> Triple(
-                    MaterialTheme.colorScheme.errorContainer,
-                    MaterialTheme.colorScheme.onErrorContainer,
-                    "已禁用"
-                )
-                else -> Triple(
+            } else {
+                Triple(
                     MaterialTheme.colorScheme.primaryContainer,
                     MaterialTheme.colorScheme.onPrimaryContainer,
                     override.shortSummary()
@@ -403,7 +457,7 @@ private fun AppOverrideRowCard(
             Surface(shape = CircleShape, color = badgeBg) {
                 Text(
                     text = badgeText,
-                    style = if (override != null && override.enabled) TabularNumericStyle.copy(fontSize = 11.5.sp)
+                    style = if (override != null) TabularNumericStyle.copy(fontSize = 11.5.sp)
                     else MaterialTheme.typography.labelMedium,
                     color = badgeFg,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -417,10 +471,11 @@ private fun AppOverrideRowCard(
 @Composable
 private fun PerAppConfigBottomSheet(
     app: InstalledAppItem,
-    initialConfig: WindowConfig,
+    cfg: WindowConfig,
     hasExistingOverride: Boolean,
     physicalWidth: Int,
     physicalHeight: Int,
+    onConfigChange: (WindowConfig) -> Unit,
     onDismiss: () -> Unit,
     onOpenSystemSettings: () -> Unit,
     onResetToGlobal: () -> Unit,
@@ -428,14 +483,8 @@ private fun PerAppConfigBottomSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val haptic = LocalHapticFeedback.current
-    var cfgJson by rememberSaveable(app.packageName, initialConfig) {
-        mutableStateOf(initialConfig.toJson().toString())
-    }
-    val cfg = remember(cfgJson, initialConfig) {
-        runCatching { WindowConfig.fromJson(JSONObject(cfgJson), initialConfig) }.getOrDefault(initialConfig)
-    }
     fun updateCfg(next: WindowConfig) {
-        cfgJson = next.toJson().toString()
+        onConfigChange(next)
     }
     var editingAspect by rememberSaveable(app.packageName) { mutableStateOf<String?>(null) }
 
@@ -495,14 +544,6 @@ private fun PerAppConfigBottomSheet(
                 config = cfg,
                 onOffsetChanged = { ox, oy -> updateCfg(cfg.copy(offsetXPx = ox, offsetYPx = oy)) },
                 canvasHeight = 168.dp
-            )
-
-            ExpressiveSwitchRow(
-                title = "为此应用启用窗口缩放",
-                subtitle = "关闭可单独停用此应用而不影响其他应用",
-                icon = Icons.Rounded.PowerSettingsNew,
-                checked = cfg.enabled,
-                onCheckedChange = { updateCfg(cfg.copy(enabled = it)) }
             )
 
             ExpressiveConnectedSelector(
@@ -607,13 +648,6 @@ private fun PerAppConfigBottomSheet(
                 allowNegative = true,
                 snapZeroThreshold = 12,
                 onValueChange = { updateCfg(cfg.copy(offsetYPx = it)) }
-            )
-            ExpressiveSliderNumberControl(
-                label = "边缘额外防误触内缩",
-                value = cfg.deadzoneMarginPx,
-                valueRange = 0..160,
-                unit = "px",
-                onValueChange = { updateCfg(cfg.copy(deadzoneMarginPx = it)) }
             )
 
             ExpressiveConnectedSelector(

@@ -18,7 +18,6 @@ data class WindowConfig(
     val mode: WindowMode = WindowMode.WINDOW_LAYOUT,
     val immersiveMode: Boolean = true,
     val blockBorderTouch: Boolean = true,
-    val deadzoneMarginPx: Int = 0,
     val dpiMode: DpiMode = DpiMode.KEEP_ORIGINAL,
     val customDpi: Int = DEFAULT_CUSTOM_DPI,
     val spoofDisplayMetrics: Boolean = false,
@@ -42,7 +41,6 @@ data class WindowConfig(
         put("mode", mode.id)
         put("immersiveMode", immersiveMode)
         put("blockBorderTouch", blockBorderTouch)
-        put("deadzoneMarginPx", deadzoneMarginPx)
         put("dpiMode", dpiMode.id)
         put("customDpi", customDpi)
         put("spoofDisplayMetrics", spoofDisplayMetrics)
@@ -86,7 +84,6 @@ data class WindowConfig(
                 mode = WindowMode.fromId(json.optInt("mode", fallback.mode.id)),
                 immersiveMode = json.optBoolean("immersiveMode", fallback.immersiveMode),
                 blockBorderTouch = json.optBoolean("blockBorderTouch", fallback.blockBorderTouch),
-                deadzoneMarginPx = json.optInt("deadzoneMarginPx", fallback.deadzoneMarginPx).coerceAtLeast(0),
                 dpiMode = DpiMode.fromId(json.optInt("dpiMode", fallback.dpiMode.id)),
                 customDpi = json.optInt("customDpi", fallback.customDpi).coerceIn(MIN_DPI, MAX_DPI),
                 spoofDisplayMetrics = json.optBoolean("spoofDisplayMetrics", fallback.spoofDisplayMetrics),
